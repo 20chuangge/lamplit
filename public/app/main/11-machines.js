@@ -413,9 +413,11 @@ function renderMachinesList() {
         ${m.url ? `<button class="btn tiny" data-rename="${escapeHtml(m.url)}">改名</button><button class="btn tiny" data-remove="${escapeHtml(m.url)}">移除</button>` : ''}
       </div>
     </div>`;
-  const rows = [row({ url: '', name: machineDisplayName() || '这台电脑', self: true, sub: '', current: machineBridge.local })];
+  // 1.5.80: the first row is the computer in front of the human. On another machine's page it carried that
+  // machine's name, address and 「这台」 (11-28: a server stood there twice, and no row for the computer).
+  const rows = [row({ url: '', name: machineBridge.localName || (machineBridge.local ? machineDisplayName() : '') || '这台电脑', self: Boolean(machineBridge.local), sub: '', current: machineBridge.local })];
   for (const m of machineBridge.machines || []) {
-    rows.push(row({ url: m.url, name: m.name, sub: m.url, current: m.url === machineBridge.current }));
+    rows.push(row({ url: m.url, name: m.name, sub: m.url, current: m.url === machineBridge.current, self: !machineBridge.local && m.url === machineBridge.current }));
   }
   if (!(machineBridge.machines || []).length) {
     rows.push('<div class="machine-empty">还没有别的机器。点「添加机器」，填 SSH 信息就能自动装好一台。</div>');

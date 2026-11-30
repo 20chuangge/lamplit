@@ -120,6 +120,16 @@ function writeMachines(list) {
  * never in a remote machine's list.
  */
 let sharePeersTimer = null;
+/** The relay addresses this computer's hub has learned, by machine name ({} from a hub that knows none). */
+async function knownRelays() {
+  const out = new Map();
+  try {
+    const res = await net.fetch(`${localUrl().replace(/\/+$/, '')}/api/peers`, { signal: AbortSignal.timeout(5000) });
+    for (const p of (await res.json())?.peers || []) if (p?.name && p.relay) out.set(p.name, p.relay);
+  } catch { /* not up yet: the next round */ }
+  return out;
+}
+
 async function sharePeers() {
   if (HUB_MODE || !serverPort) return;
   const machines = [];
@@ -138,11 +148,17 @@ async function sharePeers() {
   // every other machine's list too, so all the lists are the same and a phone
   // on any machine can switch back to it.
   const self = await thisComputerAsPeer().catch(() => null);
+  // 1.5.80: each machine's relay address goes along. Two servers that only the relay joins (neither reaches the
+  // other's own address) never learned it from each other - one showed the other as 离线 (11-28).
+  const relays = await knownRelays();
+  for (const m of machines) { const d = relays.get(m.name); if (d) m.relay = d; }
   const targets = [{ url: localUrl().replace(/\/+$/, ''), local: true }, ...machines];
   for (const t of targets) {
     const others = machines.filter((m) => m.url !== t.url);
     if (!t.local && self) others.unshift(self);
     const base = t.local ? t.url : ((await reachMachine(t.url)) || t.url);
+    // 1.5.80: no way to it answers - the list (the other machines' logins) is not sent to an address on the internet in the clear.
+    if (!t.local && base === t.url && openInternetAddress(t.url) && !openSaid.has(t.url)) { bootLog(`share peers with ${t.url}: no encrypted way to it now, not sent`); continue; }
     // Each machine also learns the name it was given here.
     const body = t.local ? { peers: others } : { peers: others, self: { name: t.name } };
     const r = await putToMachine(base.replace(/\/+$/, ''), '/api/peers', body);
@@ -1784,6 +1800,8 @@ async function putToMachine(url, apiPath, body, method = 'PUT') {
     // A cloud server answers only on its Tailscale address (1.5.1): its public
     // one went through the system proxy and came back "HTTP 502".
     const base = (await reachMachine(String(url).replace(/\/+$/, ''))) || url;
+    // 1.5.80: the same for settings (keys): never to an address on the internet in the clear when no way answered.
+    if (base === url && openInternetAddress(url) && !openSaid.has(String(url).replace(/\/+$/, ''))) return { ok: false, error: L('连不上', 'unreachable') };
     const res = await net.fetch(`${base}${apiPath}`, {
       method,
       headers: { 'content-type': 'application/json' },

@@ -262,7 +262,28 @@ export function openRelayForwarder(desc, { host = '127.0.0.2', port = 0, direct 
 // The link: settings, the tunnel, and the TLS end of every relayed connection
 // ---------------------------------------------------------------------------
 
-export function createRelayLink({ dataDir, handler, upgrade, log = (line) => console.error(`[relay-link] ${line}`), openTunnelImpl = openTunnel, replacedWaitMs = 60000, directOptions = {}, relayUpdate = () => readRelayUpdate() } = {}) {
+/**
+ * Is the direct way in from the internet closed right now (1.5.80)? The human, 11-28, about a server whose port
+ * anyone on the internet could reach: 「那后面他不会自己关吗？…如果用户不知道怎么办呢」 - so nobody has to do it.
+ * A machine that the relay reaches needs no open port: once its link has been up for `graceMs` the door shuts
+ * by itself, and it opens again when the link has been down that long, so a dead relay locks nobody out.
+ * `door` {since, lost, shut} is kept by the caller; `wasShut` (saved) keeps it shut across a restart.
+ */
+export const DOOR_GRACE_MS = 10 * 60 * 1000;
+export function doorShutNow(door, { want, online, connectedAt = 0, now = Date.now(), graceMs = DOOR_GRACE_MS } = {}) {
+  if (!want) { door.since = 0; door.lost = 0; door.shut = false; return false; }
+  if (online) {
+    door.lost = 0;
+    if (!door.since) door.since = Number(connectedAt) || now;
+    door.shut = now - door.since >= graceMs;
+    return door.shut;
+  }
+  if (!door.lost) door.lost = now;
+  if (now - door.lost >= graceMs) { door.since = 0; door.shut = false; return false; }
+  return Boolean(door.shut);
+}
+
+export function createRelayLink({ dataDir, handler, upgrade, log = (line) => console.error(`[relay-link] ${line}`), openTunnelImpl = openTunnel, replacedWaitMs = 60000, doorGraceMs = DOOR_GRACE_MS, directOptions = {}, relayUpdate = () => readRelayUpdate() } = {}) {
   const file = path.join(dataDir, 'relay-link.json');
   let cfg = readConfig();
   let identity = null;
@@ -341,6 +362,18 @@ export function createRelayLink({ dataDir, handler, upgrade, log = (line) => con
   }
 
   const configured = () => Boolean(cfg.host && cfg.port && FP_RE.test(String(cfg.relayFingerprint || '')));
+  // The direct way in from the internet (doorShutNow): shut from the start when it was shut before the restart.
+  const door = { since: cfg.doorShut ? 1 : 0, lost: 0, shut: Boolean(cfg.doorShut) };
+  function shutsDoor(now = Date.now()) {
+    const was = door.shut;
+    const shut = doorShutNow(door, { want: Boolean(cfg.enabled) && configured() && !cfg.openDoor, online: status.state === 'online', connectedAt: Date.parse(status.connectedAt || '') || 0, now, graceMs: doorGraceMs });
+    if (shut !== was || shut !== Boolean(cfg.doorShut)) {
+      cfg = { ...cfg, doorShut: shut };
+      saveConfig();
+      log(shut ? 'the relay reaches this machine: connections straight from the internet are turned away' : 'connections straight from the internet are let in again');
+    }
+    return shut;
+  }
   /** The Lamplit on the relay's own server reaches it on 127.0.0.1: direct saves nothing there. */
   const sameHost = () => /^(127\.|localhost$|::1$|\[::1\]$)/.test(String(cfg.dial || ''));
   const directWanted = () => Boolean(cfg.enabled) && cfg.direct !== false && configured() && !sameHost();
@@ -497,6 +530,9 @@ export function createRelayLink({ dataDir, handler, upgrade, log = (line) => con
         relayFingerprint: cfg.relayFingerprint || '',
         hasJoin: Boolean(cfg.join),
         dial: cfg.dial || '',
+        // 1.5.80: the direct way in from the internet - shut by itself while the relay reaches this machine.
+        openDoor: Boolean(cfg.openDoor),
+        doorShut: shutsDoor(),
         id: cfg.id || '',
         fingerprint: cfg.id ? ensureIdentity().fingerprint : '',
         state: status.state,
@@ -514,6 +550,8 @@ export function createRelayLink({ dataDir, handler, upgrade, log = (line) => con
         relayUpdate: (() => { const o = relayUpdate(); return o ? { version: o.manifest.version } : null; })(),
       };
     },
+    /** Are connections straight from the internet turned away right now? (server.mjs asks per connection) */
+    shutsDoor,
     /** A paired device asks to go direct (POST /api/direct/offer). */
     offer: (body, who) => direct.offer(body, { who }),
     /** Does the relay answer STUN (a new relay, UDP open)? For 体检. -> 'yes' | 'no' | 'unknown' */
@@ -593,6 +631,7 @@ export function createRelayLink({ dataDir, handler, upgrade, log = (line) => con
       if (patch.join !== undefined && String(patch.join).trim()) next.join = String(patch.join).trim().slice(0, 200);
       if (patch.enabled !== undefined) next.enabled = Boolean(patch.enabled);
       if (patch.direct !== undefined) next.direct = Boolean(patch.direct);
+      if (patch.openDoor !== undefined) next.openDoor = Boolean(patch.openDoor);
       if (next.enabled && !(next.host && next.port && FP_RE.test(String(next.relayFingerprint || '')))) {
         throw Object.assign(new Error('fill in the relay address and its fingerprint first'), { code: 'RELAY_NOT_CONFIGURED' });
       }
@@ -604,6 +643,8 @@ export function createRelayLink({ dataDir, handler, upgrade, log = (line) => con
       saveConfig();
       if (moved || !cfg.enabled) stop();
       if (cfg.enabled && !tunnel) start();
+      // Asked to be let in directly: at once, not at the next connection.
+      if (cfg.openDoor) shutsDoor();
       return this.view();
     },
   };

@@ -273,6 +273,10 @@ async function renderTunnel(probe = true) {
   const showDirect = configured && view.enabled && direct.applies !== false;
   if ($('tunnel-direct')) { $('tunnel-direct').checked = direct.enabled !== false; $('tunnel-direct').closest('label').hidden = !showDirect; }
   if ($('tunnel-direct-status')) { $('tunnel-direct-status').hidden = !showDirect; $('tunnel-direct-status').textContent = showDirect ? directWords(direct, view.port) : ''; }
+  // 1.5.80: the direct way in from the internet shuts by itself while the relay reaches this machine.
+  const showDoor = configured && view.enabled && view.openDoor !== undefined;
+  if ($('tunnel-open-door')) { $('tunnel-open-door').checked = Boolean(view.openDoor); $('tunnel-open-door').closest('label').hidden = !showDoor; }
+  if ($('tunnel-door-status')) { $('tunnel-door-status').hidden = !showDoor; $('tunnel-door-status').textContent = showDoor ? doorWords(view) : ''; }
   // Port closed in the cloud console: say where to open it, every time it is the reason.
   if (portNote) {
     const closed = view.enabled && view.state === 'error' && view.error === 'RELAY_UNREACHABLE';
@@ -281,6 +285,22 @@ async function renderTunnel(probe = true) {
   }
   clearTimeout(state.tunnelTimer);
   if (isShown($('tunnel-box'))) state.tunnelTimer = setTimeout(() => renderTunnel(false), view.enabled && view.state !== 'online' ? 3000 : 15000);
+}
+
+/** What the direct way in from the internet is doing now (1.5.80). */
+function doorWords(view) {
+  if (view.openDoor) return '公网上任何人都能连到这台机器的端口（没配对进不去）。只在确实需要不经中转直接连时才开。';
+  if (view.doorShut) return '已自动关上：从公网直接连这台机器会被立刻挂断，家里的网络、Tailscale 和中转照常。中转断开超过 10 分钟会自动重新放开，不会把你锁在外面。';
+  return '中转稳定连上 10 分钟后，公网上的直接入口会自动关上；现在还开着。';
+}
+
+async function setOpenDoor(on) {
+  try {
+    await api('/api/relay-link', { method: 'PUT', body: { openDoor: on } });
+  } catch (err) {
+    toast(err.message || String(err), true);
+  }
+  renderTunnel(false);
 }
 
 async function setTunnel(enabled) {
@@ -387,6 +407,7 @@ document.addEventListener('click', (event) => {
 document.addEventListener('change', (event) => {
   if (event.target?.id === 'tunnel-enabled') setTunnel(event.target.checked);
   if (event.target?.id === 'tunnel-direct') setDirect(event.target.checked);
+  if (event.target?.id === 'tunnel-open-door') setOpenDoor(event.target.checked);
 });
 
 /* ---------------------------------------------------------------------

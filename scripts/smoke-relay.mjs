@@ -361,7 +361,7 @@ export async function relayChecks({ check }) {
 
     // 1.5.36: a proxy answering 502 for an address it cannot reach is not the machine.
     const peersFile = path.join(tmp, 'peers-proxy.json');
-    fs.writeFileSync(peersFile, JSON.stringify([{ name: 'M', url: 'http://198.51.100.9:4390', tailnetUrl: 'http://100.64.0.9:4390', token: 'abcdefghijklmnop', relay: { host: '198.51.100.7', port: 34443, id: 'abcdefghijklmnopqrstuvwxyz', fp: 'a'.repeat(64) } }]));
+    fs.writeFileSync(peersFile, JSON.stringify([{ name: 'M', url: 'http://192.168.50.9:4390', tailnetUrl: 'http://100.64.0.9:4390', token: 'abcdefghijklmnop', relay: { host: '198.51.100.7', port: 34443, id: 'abcdefghijklmnopqrstuvwxyz', fp: 'a'.repeat(64) } }]));
     const tried = [];
     const peersM = createPeers({
       file: peersFile,

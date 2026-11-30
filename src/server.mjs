@@ -83,6 +83,7 @@ import { createMcpManager } from './mcp.mjs';
 import { createProvisioner, derpMapFor, isPublicIpv4, parseNetcheckText } from './remote.mjs';
 import { bridgeWebSocket } from './wsbridge.mjs';
 import { connectViaRelay, createRelayLink, openRelayForwarder, relayFetch, relayServerName } from './relaylink.mjs';
+import { isPrivateIp } from './netguard.mjs';
 import { enableFunnel, disableFunnel, funnelView, funnelPublicUrl, restoreFunnel } from './funnel.mjs';
 import * as voiceModule from './voice.mjs';
 import * as visionModule from './vision.mjs';
@@ -924,6 +925,11 @@ export async function createAssistant({ port = DEFAULT_PORT, host = HOST } = {})
     : http.createServer(hubRequestHandler(state, false));
   if (tls) console.error('[assistant] TLS is on (HSTS + Secure cookies)');
   attachHubUpgrade(server, state, false);
+  // 1.5.80: while the relay reaches this machine nothing comes in straight from the internet - hung up before a
+  // byte is answered, so the port says nothing about what listens here. Home network and Tailscale are let in.
+  server.on('connection', (socket) => {
+    if (turnedAway(state.relayLink?.shutsDoor?.(), socket.remoteAddress)) { state.turnedAway = (state.turnedAway || 0) + 1; socket.destroy(); }
+  });
 
   return {
     server,
@@ -950,6 +956,11 @@ export async function createAssistant({ port = DEFAULT_PORT, host = HOST } = {})
       return link;
     },
   };
+}
+
+/** A connection straight from the internet while the door is shut (relaylink.mjs doorShutNow)? */
+export function turnedAway(shut, address) {
+  return Boolean(shut) && Boolean(address) && !isPrivateIp(address);
 }
 
 /** One request handler for both sockets; the public one carries a flag. */

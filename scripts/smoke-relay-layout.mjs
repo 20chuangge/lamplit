@@ -114,7 +114,9 @@ export async function relayLayoutChecks({ check }) {
     check('layout: the staged file sits in the state folder, reached through the link (as with DynamicUser)', fs.existsSync(path.join(a.priv, 'updates', '1.5.49', 'relay.mjs')) && fs.realpathSync(path.join(a.link, 'updates')) !== path.join(a.link, 'updates'));
     const r1 = startService(a);
     runs.push(r1);
-    await until(() => (book(a)?.bad || []).includes('1.5.49') && readyLine(r1), 20000);
+    // The book is read only once the service is up again: on Windows a read every 25 ms held updates.json open just
+    // when the supervisor replaced it, the rename failed (EPERM) and the supervisor died - the stage failed now and then.
+    await until(() => readyLine(r1) && (book(a)?.bad || []).includes('1.5.49'), 20000);
     const b1 = book(a);
     check('as found on the server: the 1.5.49 child started from under the link never came up, and was rolled back to 1.5.47 (the bug, reproduced)',
       startedAs(r1, '1.5.49') && (b1?.bad || []).includes('1.5.49') && b1?.last?.ok === false && /1\.5\.47/.test(b1.last.reason) && readyLine(r1)?.port > 0, JSON.stringify({ b1, err: r1.err.slice(-800) }));
@@ -156,7 +158,7 @@ export async function relayLayoutChecks({ check }) {
     await stage(d, privateKey, pub, '1.5.51', build(pub, '1.5.51', { extra: boom }));
     const r4 = startService(d);
     runs.push(r4);
-    await until(() => (book(d)?.bad || []).includes('1.5.51') && readyLine(r4), 20000);
+    await until(() => readyLine(r4) && (book(d)?.bad || []).includes('1.5.51'), 20000);
     const b4 = book(d);
     const detail = String(b4?.last?.detail || '');
     check('why: a version that fails to start is rolled back, and the book keeps the end of what it printed', (b4?.bad || []).includes('1.5.51') && /boom/.test(detail) && /cannot reach/.test(detail), JSON.stringify(b4));

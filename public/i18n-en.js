@@ -2814,6 +2814,10 @@ window.DESK_I18N_EN = {
   "这次改的每一项都改回改之前的样子。": "Every part of this change goes back to how it was.",
   // 1.5.46 直连 (direct connection through the relay's introduction)
   "先试直连（打不通自动走中转）": "Try a direct connection first (falls back to the relay when it can't)",
+  "公网上也能直接连这台机器（不经中转）": "This machine can also be reached straight from the internet (not through the relay)",
+  "公网上任何人都能连到这台机器的端口（没配对进不去）。只在确实需要不经中转直接连时才开。": "Anyone on the internet can connect to this machine's port (no way in without pairing). Turn this on only when you really need to reach it without the relay.",
+  "已自动关上：从公网直接连这台机器会被立刻挂断，家里的网络、Tailscale 和中转照常。中转断开超过 10 分钟会自动重新放开，不会把你锁在外面。": "Closed automatically: a connection straight from the internet is hung up at once; your home network, Tailscale and the relay work as before. If the relay stays down for more than 10 minutes it opens again by itself, so you are never locked out.",
+  "中转稳定连上 10 分钟后，公网上的直接入口会自动关上；现在还开着。": "Once the relay has been connected for 10 minutes, the direct way in from the internet closes by itself; it is still open now.",
   "先试直连：手机和这台电脑能直接连上时，数据不经过中转，同样加密，手机同样只认这台电脑的证书。只有配对过的设备才能直连；双方的地址装在加密连接里交换，中转看不到。打不通就照常走中转。": "Try direct first: when the phone and this computer can reach each other directly, the data skips the relay, still encrypted, and the phone still trusts only this computer's certificate. Only paired devices can connect directly; both sides swap their addresses inside the encrypted connection, so the relay cannot see them. When it can't connect directly, the relay carries on as before.",
   "直连": "Direct",
   "现在打开的这台 · 直连": "The one on screen · direct",

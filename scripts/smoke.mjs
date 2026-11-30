@@ -326,6 +326,7 @@ async function main() {
     await stage('1.5.77: an order worded as a question is not a question about progress; a machine just added is paired without a code', async () => (await import('./smoke-fix-1577.mjs')).fix1577Checks({ check, readText }));
     await stage('1.5.78: a server on the internet is not talked to in the clear', async () => (await import('./smoke-fix-1578.mjs')).fix1578Checks({ check, readText }));
     await stage('1.5.79: the right screen to take over, a search on the phone, one question from a waiting board, a missed answer is not off, further back in a chat', async () => (await import('./smoke-fix-1579.mjs')).fix1579Checks({ check, readText }));
+    await stage('1.5.80: a machine the relay reaches closes its own port to the internet', async () => (await import('./smoke-fix-1580.mjs')).fix1580Checks({ check, readText }));
     await stage('1.5.67: one rule for every bot - existing, new, on another machine', async () => (await import('./smoke-group-1567.mjs')).allBotsChecks({ check, toolsMod, groupsMod, readText }));
     await stage('1.5.67: bots are told which shell runs their commands; a bash command on Windows is caught before it runs', async () => (await import('./smoke-group-1567.mjs')).shellChecks({ check, toolsMod, groupsMod }));
     await stage('1.5.67: the read guard is off unless the human turns it on', async () => (await import('./smoke-group-1567.mjs')).readGuardDefaultChecks({ check, toolsMod, groupsMod, readText }));
@@ -8239,9 +8240,9 @@ async function scenarioMachinesAndPolicy({ approvals, toolsMod }) {
       const own = (kind, service, model = '') => MD.resolveMedia({ [kind]: { service, apiKey: 'k-test', baseUrl: '', model } }, kind, {});
       const ids = (list) => list.map((s) => s.id).join(',');
       check('M32 lists: pictures from SiliconFlow, Doubao, Bailian, Zhipu, MiniMax, OpenAI, Google and any OpenAI-compatible; videos from SiliconFlow, Doubao, Bailian, MiniMax Hailuo, Zhipu',
-        ids(MD.IMAGE_SERVICES) === 'siliconflow,ark,dashscope,zhipu,minimax,openai,google,custom' && ids(MD.VIDEO_SERVICES) === 'siliconflow,ark,dashscope,minimax,zhipu'
+        ids(MD.IMAGE_SERVICES) === 'siliconflow,ark,dashscope,zhipu,minimax,openai,google,custom' && ids(MD.VIDEO_SERVICES) === 'siliconflow,ark,dashscope,minimax,zhipu,xai,openrouter,custom-openrouter,custom-xai,custom-ark,custom-siliconflow,custom-dashscope,custom-minimax,custom-zhipu'
         && MD.IMAGE_SERVICES.find((s) => s.id === 'ark').models.includes('doubao-seedream-4-5-251128') && MD.VIDEO_SERVICES.find((s) => s.id === 'ark').models.length >= 4
-        && [...MD.IMAGE_SERVICES, ...MD.VIDEO_SERVICES].filter((s) => s.id !== 'custom').every((s) => s.models.includes(s.model) && s.keyUrl));
+        && [...MD.IMAGE_SERVICES, ...MD.VIDEO_SERVICES].filter((s) => !s.id.startsWith('custom')).every((s) => s.models.includes(s.model) && s.keyUrl));
       check('M32 custom: an OpenAI-compatible picture service with no address or model is not used yet', MD.resolveMedia({ image: { service: 'custom', apiKey: 'k' } }, 'image', {}) === null
         && MD.resolveMedia({ image: { service: 'custom', apiKey: 'k', baseUrl: 'https://img.test/v1', model: 'm1' } }, 'image', {})?.baseUrl === 'https://img.test/v1');
       const d = await MD.generateImages({ ...own('image', 'dashscope'), pollMs: 5 }, { prompt: '江南水乡', size: '1280x720', count: 1, negativePrompt: '模糊' }, { workspaceDir: ws, fetchImpl: f2 });

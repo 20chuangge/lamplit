@@ -20,6 +20,15 @@
  *                X-DashScope-Async: enable -> output.task_id; GET /tasks/:id
  *   zhipu        Zhipu CogVideoX videos: POST /videos/generations -> id;
  *                GET /async-result/:id
+ *   xai          xAI Grok Imagine videos (1.5.80): POST /videos/generations
+ *                {model, prompt, aspect_ratio, resolution, image?:{url}} ->
+ *                request_id; GET /videos/:id -> status pending|done|failed,
+ *                video.url
+ *   openrouter   OpenRouter videos (1.5.80; Veo, Seedance, Wan, Hailuo … behind
+ *                one key): POST /videos {model, prompt, aspect_ratio,
+ *                resolution, frame_images?} -> id; GET /videos/:id -> status
+ *                pending|in_progress|completed|failed|cancelled|expired,
+ *                urls (signed) or unsigned_urls (needs the key to download)
  *   minimax      MiniMax: images POST /image_generation (data.image_urls);
  *                videos POST /video_generation -> task_id;
  *                GET /query/video_generation?task_id= -> file_id;
@@ -51,6 +60,14 @@ export const VIDEO_SERVICES = [
   { id: 'dashscope', label: '阿里云百炼（通义万相 Wan）', kind: 'dashscope', baseUrl: 'https://dashscope.aliyuncs.com/api/v1', model: 'wan2.5-t2v-preview', imageModel: 'wan2.5-i2v-preview', models: ['wan2.5-t2v-preview', 'wan2.2-t2v-plus', 'wan2.5-i2v-preview', 'wan2.2-i2v-flash', 'wan2.2-i2v-plus'], keyUrl: 'https://bailian.console.aliyun.com/?apiKey=1' },
   { id: 'minimax', label: 'MiniMax 海螺 Hailuo', kind: 'minimax', baseUrl: 'https://api.minimaxi.com/v1', model: 'MiniMax-Hailuo-02', models: ['MiniMax-Hailuo-2.3', 'MiniMax-Hailuo-02', 'T2V-01-Director', 'I2V-01'], keyUrl: 'https://platform.minimaxi.com/user-center/basic-information/interface-key' },
   { id: 'zhipu', label: '智谱 CogVideoX（cogvideox-flash 免费）', kind: 'zhipu', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'cogvideox-3', models: ['cogvideox-3', 'cogvideox-flash'], keyUrl: 'https://open.bigmodel.cn/usercenter/apikeys' },
+  // 1.5.80, the human: 「Grok 的视频模型没有呀」. Its address answers from outside mainland China only.
+  { id: 'xai', label: 'xAI Grok Imagine（需要海外网络）', kind: 'xai', baseUrl: 'https://api.x.ai/v1', model: 'grok-imagine-video-1.5', models: ['grok-imagine-video-1.5', 'grok-imagine-video-1.5-lite', 'grok-imagine-video'], keyUrl: 'https://console.x.ai' },
+  // 「openrouter」: one key for many makers' video models; any id from its list can be typed as the model.
+  { id: 'openrouter', label: 'OpenRouter（Veo / Seedance / Wan / Hailuo 等，需要海外网络）', kind: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'google/veo-3.1', models: ['google/veo-3.1', 'bytedance/seedance-2.0', 'alibaba/wan-3.0', 'minimax/hailuo-3', 'minimax/hailuo-3-max'], keyUrl: 'https://openrouter.ai/settings/keys' },
+  // 「可不可以加一个自定义格式的，可以添加所有模型」: video services share no one format (pictures do), so a
+  // custom address says whose format it speaks - a relay station or a newer model of one of these.
+  ...[['openrouter', 'OpenRouter'], ['xai', 'Grok'], ['ark', '火山方舟'], ['siliconflow', '硅基流动'], ['dashscope', '阿里云百炼'], ['minimax', 'MiniMax'], ['zhipu', '智谱']]
+    .map(([kind, name]) => ({ id: `custom-${kind}`, label: `自定义地址和模型（接口格式同 ${name}）`, kind, baseUrl: '', model: '', models: [], keyUrl: '' })),
 ];
 
 function mediaError(status, code, message) {
@@ -176,13 +193,13 @@ async function callJson(url, { method = 'POST', apiKey, body, headers = {}, time
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Download a result (URL or base64) into the workspace. -> workspace-relative path */
-async function saveResult({ url, b64 }, { workspaceDir, folder, ext, fetchImpl = fetch }) {
+async function saveResult({ url, b64, headers = null }, { workspaceDir, folder, ext, fetchImpl = fetch }) {
   let bytes;
   if (b64) {
     bytes = Buffer.from(b64, 'base64');
   } else {
     let res;
-    try { res = await fetchImpl(url, { signal: AbortSignal.timeout(300000) }); } catch (err) { throw mediaError(502, 'MEDIA_DOWNLOAD', `下载生成结果失败：${err.message}`); }
+    try { res = await fetchImpl(url, { ...(headers ? { headers } : {}), signal: AbortSignal.timeout(300000) }); } catch (err) { throw mediaError(502, 'MEDIA_DOWNLOAD', `下载生成结果失败：${err.message}`); }
     if (!res.ok) throw mediaError(502, 'MEDIA_DOWNLOAD', `下载生成结果失败：HTTP ${res.status}`);
     bytes = Buffer.from(await res.arrayBuffer());
     const type = res.headers.get('content-type') || '';
@@ -359,6 +376,23 @@ export async function submitVideo(service, { prompt, size = '1280x720', imageDat
     if (!out.task_id) throw mediaError(502, 'MEDIA_FAILED', '生成服务没有返回任务编号');
     return { kind: 'minimax', baseUrl: base, model, taskId: String(out.task_id) };
   }
+  if (service.kind === 'openrouter') {
+    const body = { model, prompt: text.slice(0, 2000), resolution: '720p' };
+    if (imageDataUrl) body.frame_images = [{ type: 'image_url', image_url: { url: imageDataUrl }, frame_type: 'first_frame' }];
+    else body.aspect_ratio = aspectOf(/^\d+x\d+$/.test(size) ? size : '1280x720');
+    const out = await callJson(`${base}/videos`, { apiKey: service.apiKey, body, fetchImpl });
+    if (!out.id) throw mediaError(502, 'MEDIA_FAILED', '生成服务没有返回任务编号');
+    return { kind: 'openrouter', baseUrl: base, model, taskId: String(out.id) };
+  }
+  if (service.kind === 'xai') {
+    // With a picture the video takes the picture's shape; without, the nearest ratio to the size asked.
+    const body = { model, prompt: text.slice(0, 2000), resolution: '720p' };
+    if (imageDataUrl) body.image = { url: imageDataUrl };
+    else body.aspect_ratio = aspectOf(/^\d+x\d+$/.test(size) ? size : '1280x720');
+    const out = await callJson(`${base}/videos/generations`, { apiKey: service.apiKey, body, fetchImpl });
+    if (!out.request_id) throw mediaError(502, 'MEDIA_FAILED', '生成服务没有返回任务编号');
+    return { kind: 'xai', baseUrl: base, model, taskId: String(out.request_id) };
+  }
   if (service.kind === 'zhipu') {
     const body = { model, prompt: text.slice(0, 1500) };
     if (imageDataUrl) body.image_url = imageDataUrl;
@@ -394,6 +428,25 @@ export async function checkVideo(task, apiKey, { fetchImpl = fetch } = {}) {
     const f = await callJson(`${task.baseUrl}/files/retrieve?file_id=${encodeURIComponent(s.file_id)}`, { method: 'GET', apiKey, fetchImpl });
     return { done: true, url: f.file?.download_url, status: st };
   }
+  if (task.kind === 'openrouter') {
+    const s = await callJson(`${task.baseUrl}/videos/${encodeURIComponent(task.taskId)}`, { method: 'GET', apiKey, fetchImpl });
+    const st = String(s.status || '').toLowerCase();
+    if (st === 'completed') {
+      // A signed address needs nothing; the other one is the service's own and wants the key - sent there only.
+      const open = s.urls?.[0];
+      const own = s.unsigned_urls?.[0];
+      return { done: true, url: open || (own && sameOrigin(own, task.baseUrl) ? { url: own, apiKey } : own), status: st };
+    }
+    if (st === 'failed' || st === 'cancelled' || st === 'expired') throw mediaError(502, 'MEDIA_FAILED', `生成失败：${typeof s.error === 'string' ? s.error : s.error?.message || st}`);
+    return { done: false, status: st || 'pending' };
+  }
+  if (task.kind === 'xai') {
+    const s = await callJson(`${task.baseUrl}/videos/${encodeURIComponent(task.taskId)}`, { method: 'GET', apiKey, fetchImpl });
+    const st = String(s.status || '').toLowerCase();
+    if (st === 'done') return { done: true, url: s.video?.url, status: st };
+    if (st === 'failed' || st === 'expired') throw mediaError(502, 'MEDIA_FAILED', `生成失败：${s.error?.message || s.error?.code || st}`);
+    return { done: false, status: st || 'pending' };
+  }
   if (task.kind === 'zhipu') {
     const s = await callJson(`${task.baseUrl}/async-result/${encodeURIComponent(task.taskId)}`, { method: 'GET', apiKey, fetchImpl });
     const st = String(s.task_status || '').toLowerCase();
@@ -408,9 +461,15 @@ export async function checkVideo(task, apiKey, { fetchImpl = fetch } = {}) {
   return { done: false, status: st };
 }
 
+function sameOrigin(a, b) {
+  try { return new URL(a).origin === new URL(b).origin; } catch { return false; }
+}
+
 /** Download a finished video into the workspace. -> workspace-relative path */
 export async function saveVideo(url, { workspaceDir, fetchImpl = fetch } = {}) {
   if (!url) throw mediaError(502, 'MEDIA_EMPTY', '生成服务没有返回视频地址');
+  // {url, apiKey}: the service's own address, downloaded with its key (OpenRouter, 1.5.80).
+  if (typeof url === 'object') return (await saveResult({ url: url.url, headers: { authorization: `Bearer ${url.apiKey}` } }, { workspaceDir, folder: 'video', ext: '.mp4', fetchImpl })).path;
   return (await saveResult({ url }, { workspaceDir, folder: 'video', ext: '.mp4', fetchImpl })).path;
 }
 

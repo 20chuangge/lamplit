@@ -26,6 +26,30 @@ export function friendlyHostname(hostname) {
   return /^(.*?)-(vmware|virtualbox|virtual|platform)/i.exec(h)?.[1] || h;
 }
 
+/**
+ * A machine's own address that is plain http to a public IPv4 (the same rule as the desktop app's, 1.5.78): what
+ * goes there - this machine's login for it, every question and answer - crosses the internet in the clear.
+ */
+export function inTheClear(url) {
+  const m = /^http:\/\/(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?::\d+)?(?:\/|$)/.exec(String(url || ''));
+  if (!m || m.slice(1).some((x) => Number(x) > 255)) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  if (a === 10 || a === 127 || a === 0 || a >= 224) return false;
+  if ((a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254)) return false;
+  return true;
+}
+
+/**
+ * The addresses one machine may be asked at (1.5.80). The machines asked each other at their own address first,
+ * and for a server on the internet that was plain http: found 11-30 in the latency list, two days after the
+ * desktop app had stopped doing it. With a Tailscale address or a relay address known, the plain one is left out.
+ */
+export function waysTo(peer, { noRelay = false } = {}) {
+  const sealed = Boolean(peer?.tailnetUrl || peer?.relay);
+  const own = sealed && inTheClear(peer?.url) ? '' : peer?.url;
+  return [own, peer?.tailnetUrl, noRelay ? '' : relayBase(peer)].filter(Boolean);
+}
+
 /** A peer's relay address as a candidate base ("relay:<id>"), next to its URLs. */
 const relayBase = (peer) => (peer?.relay ? `relay:${peer.relay.id}` : '');
 
@@ -102,8 +126,10 @@ export function createPeers({ file, fetchImpl = fetch, relayFetchImpl = relayFet
     signal = signal ? AbortSignal.any([signal, epoch]) : epoch;
     let lastErr = null;
     // The relay comes last (第 1 步原型): it works from anywhere, but it is the long way.
-    const known = [peer.url, peer.tailnetUrl, noRelay ? '' : relayBase(peer)].filter(Boolean);
+    const known = waysTo(peer, { noRelay });
     if (base && typeof base === 'object') base = relayBase(peer) || undefined;
+    // A probe of one address: not the plain one either, when there is a sealed way.
+    if (typeof base === 'string' && inTheClear(base) && (peer.tailnetUrl || peer.relay)) throw Object.assign(new Error(`连不上「${peer.name}」（它的公网地址不加密，不走这条路）`), { code: 'PEER_UNREACHABLE' });
     const good = lastGood.get(peer.name);
     const bases = base ? [base] : (good && known.includes(good) ? [good, ...known.filter((b) => b !== good)] : known);
     for (const candidate of bases) {

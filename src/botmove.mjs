@@ -86,6 +86,11 @@ export async function packBot(id, { routines = [] } = {}) {
   return pack;
 }
 
+/** How many records a chat history holds in all: what was said and every step that was taken. */
+export function recordsIn(session) {
+  return String(session || '').split('\n').filter((line) => line.trim()).length;
+}
+
 /** How many messages a chat history holds (the lines a person would see: theirs and the bot's). */
 export function messagesIn(session) {
   let n = 0;
@@ -157,7 +162,7 @@ export const NOT_CARRIED = [
  *   peers ({json}), workspaceDir, ownPaths(id) -> [rel], selfName, call(method, path, opts) -> json at the peer
  */
 export async function moveBot(id, peer, deps) {
-  const { getBot, primaryBotId, activeTurns, routines, removeBot, peers, workspaceDir, ownPaths = async () => [], selfName = '', call } = deps;
+  const { getBot, primaryBotId, activeTurns, routines, removeBot, peers, workspaceDir, ownPaths = async () => [], selfName = '', call, moveSeats = async () => [] } = deps;
   const bot = await getBot(id);
   if (!bot) throw httpError(404, 'BOT_NOT_FOUND', '没有这个助手');
   if (bot.primary || primaryBotId === id) throw httpError(400, 'BOT_PRIMARY_PROTECTED', `「${bot.name}」是这台机器的主助理，不能搬走：每台机器都要留一个`);
@@ -191,12 +196,16 @@ export async function moveBot(id, peer, deps) {
   }
 
   for (const r of mine) await routines.remove(r.id).catch(() => {});
+  // Its seats first: what removeBot does to a group (the member taken out) then finds nothing to do.
+  const seats = await moveSeats(id, `${id}@${peer.name}`).catch(() => []);
   await removeBot(id);
   const sentPaths = new Set(sent.map((s) => s.from));
   return {
     machine: peer.name,
     bot: { id: arrived?.bot?.id || id, name: bot.name },
     messages: arrived?.messages ?? messagesIn(pack.session),
+    records: recordsIn(pack.session),
+    groups: seats.map((g) => g.name),
     memoryFiles: pack.memory.length,
     routines: arrived?.routines ?? pack.routines.length,
     files: sent.length,
@@ -207,6 +216,8 @@ export async function moveBot(id, peer, deps) {
 
 /** One line a person reads after a move. */
 export function moveSummary(r) {
-  const parts = [`聊天记录 ${r.messages} 条`, `定时任务 ${r.routines} 条`, `文件 ${r.files} 个`];
-  return `「${r.bot.name}」已经搬到「${r.machine}」：${parts.join('、')}。${r.skipped.length ? `有 ${r.skipped.length} 个文件没带过去（太大或没传成）：${r.skipped.slice(0, 5).join('、')}${r.skipped.length > 5 ? ' 等' : ''}。` : ''}这台机器上的已经收起来，它的定时任务改在那边跑。`;
+  // 12-01: 「聊天记录 154 条」 for a history of 1 038 records read as most of it lost. Both are said.
+  const parts = [r.records > r.messages ? `聊天记录全部 ${r.records} 条（其中对话 ${r.messages} 条，其余是操作记录）` : `聊天记录 ${r.messages} 条`, `定时任务 ${r.routines} 条`, `文件 ${r.files} 个`];
+  const seats = (r.groups || []).length ? `它在群「${r.groups.join('」「')}」里的位置还在，以后从那台机器上答话。` : '';
+  return `「${r.bot.name}」已经搬到「${r.machine}」：${parts.join('、')}。${r.skipped.length ? `有 ${r.skipped.length} 个文件没带过去（太大或没传成）：${r.skipped.slice(0, 5).join('、')}${r.skipped.length > 5 ? ' 等' : ''}。` : ''}${seats}这台机器上的已经收起来，它的定时任务改在那边跑。`;
 }

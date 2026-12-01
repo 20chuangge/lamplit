@@ -127,7 +127,7 @@ export async function fix1582Checks({ check, readText, base, keyDir }) {
       && routines.list().map((x) => x.id).join() === 'rt_c' && removed.join() === id && !(await B.getBot(id))
       && !fsSync.existsSync(path.join(P.sessionsDir, `${id}.jsonl`))
       && fsSync.readdirSync(path.join(P.dataDir, 'deleted-bots')).some((d) => d.startsWith(`${id}-`))
-      && r.notCarried?.length === 3 && /登录/.test(r.notCarried[0]) && /搬到「远处的服务器」/.test(M.moveSummary(r)) && /聊天记录 2 条、定时任务 2 条、文件 1 个/.test(M.moveSummary(r)),
+      && r.notCarried?.length === 3 && /登录/.test(r.notCarried[0]) && /搬到「远处的服务器」/.test(M.moveSummary(r)) && /聊天记录全部 3 条（其中对话 2 条，其余是操作记录）、定时任务 2 条、文件 1 个/.test(M.moveSummary(r)),
       JSON.stringify({ out, asked, puts, left: routines.list().map((x) => x.id) }));
   }
 

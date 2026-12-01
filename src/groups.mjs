@@ -287,6 +287,23 @@ export async function repairGroupsAfterBotDelete(botId) {
 }
 
 /**
+ * A bot moved to another machine keeps its seat (1.5.83): in every group it was in, its id becomes the
+ * one this machine calls it by over there ("id@machine"). It cannot stay the coordinator - that is a bot
+ * of this machine - so the first member that is here takes over. -> [{id, name, coordinatorPromoted}]
+ */
+export async function moveSeats(botId, remoteId) {
+  const moved = [];
+  for (const group of await listGroups()) {
+    if (!group.members.includes(botId)) continue;
+    const members = group.members.map((id) => (id === botId ? remoteId : id));
+    const coordinatorId = group.coordinatorId === botId ? firstLocal(members) : group.coordinatorId;
+    await writeJsonAtomic(groupFile(group.id), { ...group, members, coordinatorId, updatedAt: nowIso() });
+    moved.push({ id: group.id, name: group.name, coordinatorPromoted: coordinatorId !== group.coordinatorId });
+  }
+  return moved;
+}
+
+/**
  * Why this group cannot run a turn right now, or null when it can.
  * Returned instead of thrown so the HTTP layer and the tools can word it their
  * own way, but the codes are the contract.

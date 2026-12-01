@@ -1258,6 +1258,7 @@ function shortNote(s, n = 30) {
 /** How a machine is reached, in a few words: its address, Tailscale, or the relay. */
 function machineRoute(m) {
   const hostPort = (u) => { try { return new URL(u).host; } catch { return String(u || ''); } };
+  if (m.self && m.doorShut) return '经中转（公网入口已自动关闭）'; // 1.5.83: not an address that no longer answers
   if (m.self) return m.url ? hostPort(m.url) : '只在这台电脑上用';
   if (m.relay) return '经中转';
   if (m.tailnetUrl) return ['Tailscale', hostPort(m.tailnetUrl)].join(' · ');
@@ -1290,6 +1291,16 @@ async function addMachineNotes(box) {
     }
     const m = self ? list.find((x) => x.self) : list.find((x) => !x.self && x.name === name);
     const sub = row.querySelector('.machine-sub');
+    // 1.5.83: the computer this page is open on, seen from another machine's page. That machine cannot
+    // reach it at home, so it said 「离线」 about the one computer that is plainly on.
+    if (row.dataset.front === '1' && sub) {
+      sub.innerHTML = '';
+      sub.appendChild(el('span', 'dot on'));
+      sub.appendChild(document.createTextNode('在线'));
+      sub.appendChild(el('span', 'machine-route', ' · 你正在用的这台电脑'));
+      if (!meta.querySelector('.machine-note')) meta.appendChild(machineNoteLine(name));
+      continue;
+    }
     if (m && sub) {
       const funnel = sub.querySelector('.funnel-state');
       sub.innerHTML = '';

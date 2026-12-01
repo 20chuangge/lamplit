@@ -402,7 +402,7 @@ function renderMachinesList() {
     return;
   }
   const row = (m) => `
-    <div class="machine-row ${m.current ? 'current' : ''}"${m.self ? ' data-self="1"' : ''}>
+    <div class="machine-row ${m.current ? 'current' : ''}"${m.self ? ' data-self="1"' : ''}${m.front ? ' data-front="1"' : ''}>
       <div class="machine-avatar">${escapeHtml((m.name || '?').slice(0, 1).toUpperCase())}</div>
       <div class="machine-meta">
         <div class="machine-name">${escapeHtml(m.name)}</div>
@@ -415,7 +415,7 @@ function renderMachinesList() {
     </div>`;
   // 1.5.80: the first row is the computer in front of the human. On another machine's page it carried that
   // machine's name, address and 「这台」 (11-28: a server stood there twice, and no row for the computer).
-  const rows = [row({ url: '', name: machineBridge.localName || (machineBridge.local ? machineDisplayName() : '') || '这台电脑', self: Boolean(machineBridge.local), sub: '', current: machineBridge.local })];
+  const rows = [row({ url: '', name: machineBridge.localName || (machineBridge.local ? machineDisplayName() : '') || '这台电脑', self: Boolean(machineBridge.local), front: !machineBridge.local, sub: '', current: machineBridge.local })];
   for (const m of machineBridge.machines || []) {
     rows.push(row({ url: m.url, name: m.name, sub: m.url, current: m.url === machineBridge.current, self: !machineBridge.local && m.url === machineBridge.current }));
   }

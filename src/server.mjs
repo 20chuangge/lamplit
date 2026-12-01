@@ -99,6 +99,7 @@ import { createPages, PAGE_HEADERS } from './pages.mjs';
 import { collectBriefing, briefingInstruction } from './briefing.mjs';
 import { resolveRemoteMember, isRemoteMember, askPeerBot } from './crossmachine.mjs';
 import { moveBot, unpackBot, checkPack, moveSummary, MAX_PACK_BYTES } from './botmove.mjs';
+import { moveSeats } from './groups.mjs';
 import { createRoster, cleanBotId, safeAvatar } from './roster.mjs';
 import { createXAccount, X_DEVELOPER_URL } from './xpost.mjs';
 import { createMachineNotes, suggestNote, machinesPrompt } from './machinenotes.mjs';
@@ -2882,7 +2883,7 @@ route('GET', /^\/api\/machines$/, async (_req, _res, { state, query }) => {
   // Its Tailscale address too: a phone that refreshes this row from here must not lose it.
   const selfTailnet = tailnetUrl(state);
   const selfRelay = state.relayLink?.descriptor() || null;
-  const self = { name: selfMachineName(), url: state.pairingUrl || null, ...(selfTailnet && selfTailnet !== state.pairingUrl ? { tailnetUrl: selfTailnet } : {}), ...(selfRelay ? { relay: selfRelay } : {}), online: true, self: true };
+  const self = { name: selfMachineName(), url: state.pairingUrl || null, ...(selfTailnet && selfTailnet !== state.pairingUrl ? { tailnetUrl: selfTailnet } : {}), ...(selfRelay ? { relay: selfRelay } : {}), ...(state.relayLink?.shutsDoor?.() ? { doorShut: true } : {}), online: true, self: true };
   // ?self=1: this machine only, at once - the page's title must not wait for
   // the other machines to be probed (1.5.39: the phone showed 127.0.0.1 meanwhile).
   if (query.get('self') === '1') return { machines: [self] };
@@ -3542,6 +3543,7 @@ async function moveBotFrom(state, id, machine) {
       activeTurns: () => state.runtime.activeTurns(),
       routines: state.routines,
       removeBot: (botId) => state.runtime.bots.deleteBot(botId, state.config),
+      moveSeats,
       peers: state.peers,
       workspaceDir: state.workspaceDir,
       ownPaths: ownPathsOf,

@@ -23,6 +23,7 @@ import readline from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { pickDataDir } from './datadir.mjs';
 import { textMenuTemplate } from './textmenu.mjs';
+import { mayTalkInTheClear } from './guard.mjs';
 import { senderKind, mayUse, isProgramFile, firewallVerdict, firewallPlan, parseNetcheck, pushUpdateAddress, loginCookieNames, loginFromSetCookie, copiedLoginName, openInternetAddress } from './guard.mjs';
 import { readSecretJson } from './sealed.mjs';
 
@@ -102,10 +103,28 @@ function readMachines() {
   return [];
 }
 
+/**
+ * The machines this app has reached by an encrypted way (Tailscale or the relay) at least once (1.5.83):
+ * kept across restarts, so the first seconds of a start - the hub not up yet, no door - do not look like
+ * "this machine has no relay". A machine taken out of the list is forgotten here too.
+ */
+const SEALED_WAYS_FILE = path.join(app.getPath('userData'), 'sealed-ways.json');
+function sealedWays() {
+  try { const raw = JSON.parse(fs.readFileSync(SEALED_WAYS_FILE, 'utf8')); return new Set(Array.isArray(raw) ? raw.filter((u) => typeof u === 'string') : []); } catch { return new Set(); }
+}
+function noteSealedWay(url) {
+  const known = sealedWays();
+  if (known.has(url)) return;
+  known.add(url);
+  try { fs.writeFileSync(SEALED_WAYS_FILE, `${JSON.stringify([...known], null, 2)}\n`); } catch { /* remembered next time */ }
+}
+
 function writeMachines(list) {
   try {
     fs.mkdirSync(path.dirname(MACHINES_FILE), { recursive: true });
     fs.writeFileSync(MACHINES_FILE, `${JSON.stringify(list, null, 2)}\n`);
+    const kept = [...sealedWays()].filter((u) => list.some((m) => m && m.url === u));
+    fs.writeFileSync(SEALED_WAYS_FILE, `${JSON.stringify(kept, null, 2)}\n`);
   } catch { /* a read-only profile must not break switching */ }
   // Added, renamed, removed or a new Tailscale address: tell every hub.
   clearTimeout(sharePeersTimer);
@@ -352,6 +371,7 @@ async function findRoute(url) {
     await tailnetDirect();
     await copyLogin(url, alt);
     bootLog(`${url} unreachable, using its Tailscale address ${alt}`);
+    noteSealedWay(url);
     return alt;
   }
   // Neither (Tailscale off, or never installed): through Lamplit's relay (1.5.36).
@@ -369,7 +389,13 @@ async function findRoute(url) {
       if (await doorAccepts(door)) { loggedIn = true; break; }
     }
     bootLog(`${url} ${open ? 'is on the internet' : 'unreachable'}, using the relay (${door})${loggedIn ? '' : '; no login it accepts'}`);
+    noteSealedWay(url);
     return door;
+  }
+  // 1.5.83: an encrypted way that does not answer right now (the machine is restarting) is waited for.
+  if (open && !mayTalkInTheClear({ tailnetUrl: alt, door, everSealed: sealedWays().has(url) })) {
+    if (!waitSaid.has(url)) { waitSaid.add(url); bootLog(`${url}: no encrypted way to it answers now; not talking to it in the clear`); }
+    return '';
   }
   // No encrypted way answers: its own address, in the clear - said once per start.
   if (open && process.env.DESK_FORCE_TAILNET !== '1' && await probeHub(url)) {
@@ -379,6 +405,7 @@ async function findRoute(url) {
   return '';
 }
 const openSaid = new Set();
+const waitSaid = new Set();
 
 /** The pairing token this app holds for an address: its own cookie name first, then the plain one (1.5.63). */
 async function loginToken(u) {

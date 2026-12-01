@@ -146,6 +146,16 @@ export function isLoginCookieName(name) {
 }
 
 /**
+ * May a server on the internet be talked to on its plain http address (1.5.83)? Only one that has no
+ * encrypted way at all: no Tailscale address, no relay door now, and never reached by either before.
+ * 11-30 12:31: a server restarted for an update, its relay door did not answer for a moment, and the app
+ * went back to its plain address - with the login for it. A way that is down for a moment is waited for.
+ */
+export function mayTalkInTheClear({ tailnetUrl = '', door = '', everSealed = false } = {}) {
+  return !(tailnetUrl || door || everSealed);
+}
+
+/**
  * A machine's own address that is plain http to a public IPv4 (1.5.78): what goes there crosses the internet
  * in the clear, so its Tailscale address and the relay are tried first.
  */

@@ -3585,4 +3585,6 @@ window.DESK_I18N_EN = {
   "搬助手": "Move a bot",
   "想把一个助手搬到另一台机器": "Wants to move a bot to another machine",
   "它的记忆、聊天记录、定时任务和文件一起过去，这台机器上的收进归档。": "Its memory, chat history, routines and files go along; the one on this machine is archived.",
+  "经中转（公网入口已自动关闭）": "Through the relay (its public port closed by itself)",
+  "· 你正在用的这台电脑": "· the computer you are using",
 };

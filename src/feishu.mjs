@@ -467,7 +467,7 @@ export function createFeishu(o) {
         o.bus?.emit({ type: 'feishu.changed' });
         await sendText(to, o.pinned
           ? `已连接到「${o.pinned.machine || here()}」的${o.pinned.name}。直接发消息给我就行，图片和语音也可以。`
-          : `已连接到「${here()}」的助理。直接发消息给我就行，图片和语音也可以。发「切换」可以换别的机器人。`);
+          : `已连接到「${here()}」的助理。直接发消息给我就行，图片和语音也可以。发「切换」可以换别的助手。`);
       } else {
         await wrongTry(sender);
         await sendText(to, '还没配对：在电脑上的 Lamplit 里打开「设置 → 飞书」，只把配对码发给我（或者发「配对 」加配对码）。');
@@ -527,7 +527,8 @@ export function createFeishu(o) {
     const said = full.trim();
 
     // "机器人列表": who can be reached with @name.
-    if (/^(机器人列表|有哪些机器人|\/bots)$/i.test(said)) {
+    // 1.5.89: 「助手」 is the word now; what people already type still works.
+    if (/^(助手列表|有哪些助手|机器人列表|有哪些机器人|\/bots)$/i.test(said)) {
       const names = (o.getBots?.() || []).map((b) => b.name);
       const far = typeof o.listRemote === 'function' ? await o.listRemote().catch(() => []) : [];
       const lines = [`这台机器：${names.join('、') || '（没有）'}`, ...far.map((m) => `「${m.machine}」：${(m.bots || []).map((b) => b.name).join('、') || '（没有）'}`)];

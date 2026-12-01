@@ -860,7 +860,7 @@ function renderGroupModal() {
 
   const hasLocal = draft.members.some(onGroupMachine);
   const valid = draft.name.trim().length > 0 && draft.members.length >= 2 && hasLocal;
-  if (draft.members.length >= 2 && !hasLocal) coord.appendChild(el('span', 'muted tiny', draft.where ? `至少要有一位「${draft.where}」上的助手来协调。` : '至少要有一位这台机器上的机器人来协调。'));
+  if (draft.members.length >= 2 && !hasLocal) coord.appendChild(el('span', 'muted tiny', draft.where ? `至少要有一位「${draft.where}」上的助手来协调。` : '至少要有一位这台机器上的助手来协调。'));
   $('group-create').disabled = !valid;
   $('group-name').value = draft.name;
 }
@@ -1656,7 +1656,7 @@ function pairButton(then) {
   btn.type = 'button';
   btn.addEventListener('click', () => {
     state.afterPair = { path: '/api/auth', options: {}, then };
-    if ($('local-pair-why')) $('local-pair-why').textContent = '和别的机器上的助手说话、看它的文件，只能在 Lamplit 应用里，或者在配对过的设备上：这样机器人自己跑的程序没法借这台电脑去指挥别的机器。';
+    if ($('local-pair-why')) $('local-pair-why').textContent = '和别的机器上的助手说话、看它的文件，只能在 Lamplit 应用里，或者在配对过的设备上：这样助手自己跑的程序没法借这台电脑去指挥别的机器。';
     localPairOpen(true);
   });
   return btn;

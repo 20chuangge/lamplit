@@ -71,7 +71,7 @@ export const MCP_CATALOG = [
   {
     id: 'notion', icon: true, name: 'Notion', category: '效率', badge: 'N', color: '#111111',
     desc: '读写你的 Notion 页面和数据库', auth: 'oauth', transport: 'http', url: 'https://mcp.notion.com/mcp',
-    help: '会打开 Notion 的授权页：选要给机器人看的页面，点「允许」。',
+    help: '会打开 Notion 的授权页：选要给助手看的页面，点「允许」。',
   },
   {
     id: 'github', icon: true, name: 'GitHub', category: '开发', badge: 'GH', color: '#24292f',

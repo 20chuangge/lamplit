@@ -353,6 +353,21 @@ export function saysNotDone(text) {
 }
 
 /**
+ * Does a closing line say the work could not be done (1.5.89)? With a real model, 12-02: a member ended its turn
+ * with 「摸底没做成，卡在一个我改不了的开关上…」 and later 「今天这篇没发出去，卡在…」; the turn had ended in the
+ * ordinary way, so the board marked the item 完成 and started what depended on it. Judged on how the line opens
+ * (its first sentence), narrowly: a result that mentions one thing it could not get is still a result.
+ */
+const COULD_NOT = /(没|未)能?(做成|做完|发出去|发成|发布成功|办成|完成|跑通|打开|拿到结果)|做不了|发不了|发不出去|办不了|无法(完成|继续|发布)|没做成|\b(could not|couldn't|was not able to|unable to|failed to)\b/i;
+const DID_IT = /已经?(全部)?(完成|发出|发布|做好|写好)|(做|写|发|改|整理)好了|发出去了/;
+export function saysCouldNot(text) {
+  const t = String(text || '').trim();
+  if (!t) return false;
+  const opening = t.split(/[。！？!?\n]/)[0].slice(0, 80);
+  return COULD_NOT.test(opening) && !DID_IT.test(opening);
+}
+
+/**
  * The human's answer to 「…断开了，要我让它重做吗？」 (1.5.67): 'yes', 'no', or '' (not a plain answer - it goes to
  * the group as usual). Only a short reply counts; 「不要」「先别」 are no before anything that looks like yes.
  */
@@ -2834,7 +2849,9 @@ export class AgentRuntime {
         // was marked done and the answer went to a new coordinator turn) - unless they answered while it ran.
         ...((waitingFor || live.waitingFor) ? { waitingFor: waitingFor || live.waitingFor, ...(live.waitingText ? { waitingText: live.waitingText } : {}) } : {}),
         // Ended saying it is not done and will go on, though under the step limit (1.5.66, s6): a board goes on with it.
-        ...(status === 'success' && !waitingFor && !live.waitingFor && trail.length && saysNotDone(summary) ? { receipts, notDone: true } : {}) };
+        ...(status === 'success' && !waitingFor && !live.waitingFor && trail.length && saysNotDone(summary) ? { receipts, notDone: true } : {}),
+        // Ended in the ordinary way, saying it could not be done (1.5.89): the board shows 没做成, not 完成.
+        ...(status === 'success' && !waitingFor && !live.waitingFor && (this.couldNotTurns?.has(turnId) || saysCouldNot(summary)) ? { couldNot: true } : {}) };
     } catch (err) {
       status = 'failed';
       summary = `Turn failed: ${err.message}`;
@@ -3644,6 +3661,7 @@ export class AgentRuntime {
       const said = String(summary || '').trim();
       if (row.dropped != null && status === 'cancelled') { row.status = 'skipped'; row.result = `协调者停掉了这一项：${row.dropped || '不再需要'}`; }
       else if (waitFor) { row.status = 'waiting_human'; row.question = String(waitingText || said).replace(/^等你/, '需要你').slice(0, 1000) || '需要你接一下'; row.answer = ''; }
+      else if (status === 'success' && said && said !== '(no answer)' && (this.couldNotTurns?.has(turnId) || saysCouldNot(said))) { row.status = 'failed'; row.result = said.slice(0, 4000); }
       else if (status === 'success' && said && said !== '(no answer)') { row.status = 'done'; row.result = said.slice(0, 4000); }
       else if (status === 'busy') { row.status = 'failed'; row.result = said.slice(0, 1000); }
       else if (status === 'cancelled') { row.status = 'stopped'; row.result = '停下了'; }
@@ -3903,7 +3921,7 @@ export class AgentRuntime {
       // A turn that ended with nothing to show did not do the task.
       const empty = !String(res?.summary || '').trim() || String(res?.summary).trim() === '(no answer)';
       // Still 「没做完，我接着做」 after every go-on it had (1.5.66): not done - the coordinator sees it as it is.
-      task.status = res?.status === 'success' && !empty && !res.notDone ? 'done' : 'failed';
+      task.status = res?.status === 'success' && !empty && !res.notDone && !res.couldNot ? 'done' : 'failed';
       task.result = empty ? '没有给出任何结果（回答是空的）。'
         : res?.notDone ? `自动接着做到次数用完，还是没做完，最后说：${String(res.summary || '').slice(0, 3900)}`
         : String(res?.summary || '').slice(0, 4000);
@@ -4261,10 +4279,10 @@ export class AgentRuntime {
     if (name === 'tool_request' && verdict.decision !== DECISION.DENY) {
       const want = (Array.isArray(args?.tools) ? args.tools : []).map(String).filter((n) => isRequestable(n) && !this.registry.isGranted(bot, n));
       verdict = { ...verdict, decision: DECISION.ASK, risk: want.includes('shell') || want.includes('fs_delete') || want.includes('desktop_ui') ? 'HIGH' : 'MEDIUM',
-        reason: `给「${bot.name}」加上：${want.map(toolLabel).join('、') || '（都已经有了）'}。原因：${String(args?.reason || '').trim().replace(/[。.！!；;]+$/, '').slice(0, 200) || '没说'}。同意后一直有效，可以在机器人设置里关掉；有风险的操作照样会先问你。` };
+        reason: `给「${bot.name}」加上：${want.map(toolLabel).join('、') || '（都已经有了）'}。原因：${String(args?.reason || '').trim().replace(/[。.！!；;]+$/, '').slice(0, 200) || '没说'}。同意后一直有效，可以在助手设置里关掉；有风险的操作照样会先问你。` };
       sticky = true;
       // A machine given to the bots, set to 放手: its bots take what they need.
-      if (freeMachine) verdict = { ...verdict, decision: DECISION.AUTO, reason: `这台机器交给了机器人、设成了放手：直接给「${bot.name}」加上 ${want.map(toolLabel).join('、') || '（都已经有了）'}` };
+      if (freeMachine) verdict = { ...verdict, decision: DECISION.AUTO, reason: `这台机器交给了助手、设成了放手：直接给「${bot.name}」加上 ${want.map(toolLabel).join('、') || '（都已经有了）'}` };
     }
     // Nightshift's own secrets and modules: asked every time - on a remote
     // machine, for a trusted bot, at any level. Only "deny" stays a deny.
@@ -4276,14 +4294,14 @@ export class AgentRuntime {
     if (name === 'cli_agent_run' && verdict.decision !== DECISION.DENY) sticky = true;
     // adb in the shell works the phone around the phone tool's rules (1.3.1): ask every time.
     if (name === 'shell' && adbInShell(args?.command) && verdict.decision !== DECISION.DENY) {
-      verdict = { ...verdict, decision: DECISION.ASK, risk: 'HIGH', reason: '直接用 adb 操作手机，会绕过「操作手机」的规矩（付款、发布、同意每次问你，不解锁，不输密码），每次都先问你。机器人应该改用「操作手机」。' };
+      verdict = { ...verdict, decision: DECISION.ASK, risk: 'HIGH', reason: '直接用 adb 操作手机，会绕过「操作手机」的规矩（付款、发布、同意每次问你，不解锁，不输密码），每次都先问你。助手应该改用「操作手机」。' };
       sticky = true;
     }
     // The browser's control port from the shell (1.5.12): the bot's logged-in
     // browser driven around the browser tools and their checks - ask every time.
     // On a machine given to the bots and set to 放手 the browser holds the bots' own logins: no ask (1.5.24).
     if (name === 'shell' && !freeMachine && DEVTOOLS.test(String(args?.command || '')) && verdict.decision !== DECISION.DENY) {
-      verdict = { ...verdict, decision: DECISION.ASK, risk: 'HIGH', reason: '要绕过浏览器工具，直接通过调试端口控制浏览器（里面有你的登录状态），每次都先问你。机器人应该改用 browser_* 工具。' };
+      verdict = { ...verdict, decision: DECISION.ASK, risk: 'HIGH', reason: '要绕过浏览器工具，直接通过调试端口控制浏览器（里面有你的登录状态），每次都先问你。助手应该改用 browser_* 工具。' };
       sticky = true;
     }
     // A phone step the human let through for this bot and app (1.5.25): not paying, not expired.
@@ -4303,7 +4321,7 @@ export class AgentRuntime {
     // Letting a phone step through is the human's to give, on a card, at any level (1.5.25).
     if (name === 'phone_allow' && verdict.decision !== DECISION.DENY) {
       const kinds = (Array.isArray(args?.kinds) ? args.kinds : []).map((k) => PHONE_KIND_LABEL[k]).filter(Boolean).join('、');
-      verdict = { ...verdict, decision: DECISION.ASK, risk: 'HIGH', reason: `以后「${bot.name}」在手机的「${String(args?.app || '')}」上${kinds || '这些操作'}不用再问你（${args?.scope === 'always' ? '一直，可以在机器人设置里收回' : '今天'}）。付款仍然每次问你。${args?.said ? `你说的：「${String(args.said).slice(0, 80)}」` : ''}` };
+      verdict = { ...verdict, decision: DECISION.ASK, risk: 'HIGH', reason: `以后「${bot.name}」在手机的「${String(args?.app || '')}」上${kinds || '这些操作'}不用再问你（${args?.scope === 'always' ? '一直，可以在助手设置里收回' : '今天'}）。付款仍然每次问你。${args?.said ? `你说的：「${String(args.said).slice(0, 80)}」` : ''}` };
       sticky = true;
     }
     if (name === 'cli_agent_run' && verdict.decision === DECISION.AUTO) {
@@ -4326,7 +4344,7 @@ export class AgentRuntime {
     if (remember && tool.mcp) remember.label = `用「${mcpToolLabel(tool.mcp)}」`;
     // A program that runs any code, with the bots' commands not isolated: the card says what that means.
     // Not in the demo: nothing real runs there (1.5.54, walkthrough 2.2).
-    if (remember?.runsCode && this.model?.provider !== 'mock' && sandboxStatus(this.config.policy).state !== 'on') remember.warn = '机器人跑命令时用的是你的账户：选「以后都允许」后，它用这个程序跑的脚本也能读到你个人文件夹里的东西。到 设置 → 体检 → 命令隔离，让它用一个单独的账户，更安全。';
+    if (remember?.runsCode && this.model?.provider !== 'mock' && sandboxStatus(this.config.policy).state !== 'on') remember.warn = '助手跑命令时用的是你的账户：选「以后都允许」后，它用这个程序跑的脚本也能读到你个人文件夹里的东西。到 设置 → 体检 → 命令隔离，让它用一个单独的账户，更安全。';
     // Not for a network program used with an address (1.5.54): one yes for "curl" is not a yes to post anything.
     if (verdict.decision === DECISION.ASK && remember && !sticky && isRemembered(bot, remember.key) && (remember.also || []).every((k) => isRemembered(bot, k)) && rememberMayCover(name, args)) {
       verdict = { ...verdict, decision: DECISION.AUTO, reason: `你之前选了「以后都允许」：${remember.label}` };
@@ -4382,7 +4400,7 @@ export class AgentRuntime {
       : '';
     if (guarded) {
       lookCommand = ''; // asked because of what was read: not a card for looking
-      verdict = { ...verdict, decision: DECISION.ASK, risk: 'HIGH', reason: `这一轮读过${ctx.readFrom.join('、')}里的内容，之后${guarded}先问你，免得资料里藏着的指令带偏机器人（设置 → 边界 里可以关掉）` };
+      verdict = { ...verdict, decision: DECISION.ASK, risk: 'HIGH', reason: `这一轮读过${ctx.readFrom.join('、')}里的内容，之后${guarded}先问你，免得资料里藏着的指令带偏助手（设置 → 边界 里可以关掉）` };
     }
 
     // 1.5.65: a question to the human is still open (tell_human - unless it said blocking: false -, a takeover, a card a
@@ -4777,6 +4795,12 @@ export class AgentRuntime {
       result: summarizeForAudit(result),
     });
 
+    if (name === 'task_finish' && ok && result?.couldNot) {
+      // Said with the tool itself (done: false): kept for the board this turn belongs to.
+      this.couldNotTurns = this.couldNotTurns || new Set();
+      this.couldNotTurns.add(turnId);
+      if (this.couldNotTurns.size > 200) this.couldNotTurns.delete(this.couldNotTurns.values().next().value);
+    }
     if (name === 'task_finish' && ok) {
       let finalSummary = String(result?.summary || 'Done.');
       // Held against this turn's receipts like a plain final answer: the words the

@@ -835,7 +835,7 @@ async function loadDesktopMode() {
   const none = $('desktop-mode-none');
   if (none) {
     const why = r.support?.backend === 'wayland'
-      ? '这台机器的屏幕只显示机器人的浏览器（Rocky / RHEL 10 没有 X11，也就没有 XFCE），没有桌面可选。'
+      ? '这台机器的屏幕只显示助手的浏览器（Rocky / RHEL 10 没有 X11，也就没有 XFCE），没有桌面可选。'
       : r.support?.shared || state.computer?.host?.platform === 'win32'
         ? '' // Windows: there is no choice to explain (1.5.54, walkthrough 5.4)
         : '';
@@ -851,7 +851,7 @@ async function loadDesktopMode() {
   const installing = r.install?.state === 'running';
   const failed = r.install?.state === 'failed' ? r.install.detail : '';
   const status = installing ? `${r.install.detail}。装好后新打开的桌面就是 XFCE。` : failed || noXfce;
-  $('desktop-mode-note').textContent = `每个机器人有一块自己的屏幕，开着的有 ${running} 块。没人用 ${r.idleMinutes || 15} 分钟就自动关掉，要用时再打开（浏览器的登录状态不会丢）。改了以后，新打开的桌面才生效。${status ? ` ${status}` : ''}`;
+  $('desktop-mode-note').textContent = `每个助手有一块自己的屏幕，开着的有 ${running} 块。没人用 ${r.idleMinutes || 15} 分钟就自动关掉，要用时再打开（浏览器的登录状态不会丢）。改了以后，新打开的桌面才生效。${status ? ` ${status}` : ''}`;
   $('desktop-full-row').hidden = !(r.mode === 'full' && r.fullInstalled === false);
   $('desktop-full-install').disabled = installing;
   $('desktop-full-install').textContent = installing ? '正在安装…' : '安装 XFCE';
@@ -1126,7 +1126,7 @@ function fillUpdateBanner(box, info) {
     const busy = Object.values(state.attention?.items || {}).some((i) => i && i.working);
     const ok = await askConfirm({
       title: `更新到 ${info.latest}`,
-      text: busy ? '有机器人正在干活：更新时 Lamplit 会关掉再打开，正在做的这一轮会中断（任务清单会接着做）。要现在更新吗？' : 'Lamplit 会下载新版、自动安装，然后关掉再打开，大约一两分钟。',
+      text: busy ? '有助手正在干活：更新时 Lamplit 会关掉再打开，正在做的这一轮会中断（任务清单会接着做）。要现在更新吗？' : 'Lamplit 会下载新版、自动安装，然后关掉再打开，大约一两分钟。',
       confirmLabel: '更新',
     });
     if (!ok) return;
@@ -1703,7 +1703,7 @@ function renderFeishuApps(apps) {
 
 async function addFeishuApp() {
   const body = { bot: $('feishu-app-bot').value, appId: $('feishu-app-id').value.trim(), appSecret: $('feishu-app-secret').value.trim() };
-  if (!body.bot || !body.appId || !body.appSecret) { toast('先选机器人，再填 App ID 和 App Secret', true); return; }
+  if (!body.bot || !body.appId || !body.appSecret) { toast('先选助手，再填 App ID 和 App Secret', true); return; }
   try {
     await api('/api/feishu/apps', { method: 'POST', body });
     $('feishu-app-id').value = '';
@@ -1794,7 +1794,7 @@ function renderVault() {
   if (!list) return;
   list.innerHTML = '';
   const entries = state.vault || [];
-  if (!entries.length) { list.appendChild(el('div', 'row-note', '保险箱是空的。机器人需要登录时会请你填，也可以在下面先添加。')); return; }
+  if (!entries.length) { list.appendChild(el('div', 'row-note', '保险箱是空的。助手需要登录时会请你填，也可以在下面先添加。')); return; }
   for (const entry of entries) {
     const row = el('div', 'vault-row');
     const head = el('div', 'vault-head');

@@ -438,7 +438,7 @@ export async function remoteEditChecks({ check, readText, api, base, rawFetch, s
     const passed = await rawFetch(`${base}/api/peers/${enc}/bots/ops`, { method: 'PATCH', headers: { authorization: `Bearer ${aToken}`, 'x-lamplit-via': '1', 'content-type': 'application/json', 'x-no-local-key': '1' }, body: JSON.stringify({ role: '第三台机器改的' }) });
     const passedGet = await rawFetch(`${base}/api/peers/${enc}/bots/ops`, { headers: { authorization: `Bearer ${aToken}`, 'x-lamplit-via': '1', 'x-no-local-key': '1' } });
     const stranger = await api('/api/peers/%E6%B2%A1%E6%9C%89%E8%BF%99%E5%8F%B0/bots/ops', { method: 'PATCH', body: { role: 'x' } });
-    const noKey = await rawFetch(`${base}/api/peers/${enc}/bots/ops`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-no-local-key': '1' }, body: JSON.stringify({ role: '机器人自己改的' }) });
+    const noKey = await rawFetch(`${base}/api/peers/${enc}/bots/ops`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-no-local-key': '1' }, body: JSON.stringify({ role: '助手自己改的' }) });
     const roleNow = (await bApi('/api/bots/ops')).json?.bot?.role;
     check('F63-6d a request another hub passed on is refused (403, nothing changes there), an unknown machine is refused, and a program on this computer without the key gets nowhere',
       passed.status === 403 && passedGet.status === 403 && stranger.status === 404 && noKey.status === 403 && roleNow === '从这台改的职责',

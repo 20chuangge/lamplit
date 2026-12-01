@@ -114,7 +114,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- 1.5.17: while the phone is given to the bots it keeps reporting with the
          screen off: the human allows it once in the system's own dialog, and a
-         partial wake lock is held only while 「让机器人用这部手机」 is on. -->
+         partial wake lock is held only while 「让助手用这部手机」 is on. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 1.5.20: after an update or a cleaner turned 「让机器人用这部手机」 off, Lamplit

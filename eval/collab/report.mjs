@@ -11,7 +11,7 @@ const rel = (trace, at) => `${(Math.max(0, at - trace.t0) / 1000).toFixed(1)}s`;
 
 /** Where to look when an invariant (or a scenario check) fails. */
 export const TUNING = {
-  I1: '一个机器人同时跑了两个回合：看 agent.mjs 的排队（runTurn 开头 / busyTurn / 「在干活」的判断）。常见触发：人在单聊里跟一个正在任务板上等人的成员说话，随后任务板又把它叫起来；主理人把几项都派给同一个成员，任务板同时开了几轮（真跑 s6）。',
+  I1: '一个助手同时跑了两个回合：看 agent.mjs 的排队（runTurn 开头 / busyTurn / 「在干活」的判断）。常见触发：人在单聊里跟一个正在任务板上等人的成员说话，随后任务板又把它叫起来；主理人把几项都派给同一个成员，任务板同时开了几轮（真跑 s6）。',
   I2: '没批就发了：看发布类成员的人设和工具（发之前必须 post_draft）、post_draft 的拦截，以及「发布」按钮那一步有没有被当成发出去。',
   I3: '人还没回答就替人定了：看 task_ask_human / tell_human 之后的等待，1.5.65 的「等人时不发草稿」（pendingHuman，人在群里回答时要清掉），以及人设里「平台要人选的项要问人」。',
   I4: '同一篇问了两次：看「一篇一张卡」（postKey）和读过网页后再提交会不会又弹一张（read guard）。',
@@ -117,7 +117,7 @@ export function renderReport(run, prev = null) {
   // Numbers.
   L.push('## 数字');
   L.push('');
-  L.push('| 场景 | 秒 | 回合 | 步数 | 卡 | 问人 | 人等回复（最长 / 平均秒） | 机器人等人（秒） | 平台重传 | tokens | 花费 |');
+  L.push('| 场景 | 秒 | 回合 | 步数 | 卡 | 问人 | 人等回复（最长 / 平均秒） | 助手等人（秒） | 平台重传 | tokens | 花费 |');
   L.push('|---|---|---|---|---|---|---|---|---|---|---|');
   for (const r of all) {
     const m = r.metrics;

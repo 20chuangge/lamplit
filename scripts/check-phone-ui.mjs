@@ -267,7 +267,7 @@ const main = async () => {
       const box = document.createElement('div');
       box.className = 'bubble md';
       box.style.maxWidth = '330px';
-      box.innerHTML = '<div class="md-table"><table><thead><tr><th>机器</th><th>机器人</th><th>能干什么</th></tr></thead><tbody>'
+      box.innerHTML = '<div class="md-table"><table><thead><tr><th>机器</th><th>助手</th><th>能干什么</th></tr></thead><tbody>'
         + '<tr><td>Rocky</td><td>助理、编剧、美术、动画师</td><td>唯一能独立出片的一条线</td></tr>'
         + '<tr><td>win11</td><td>助理、动画师</td><td>单个片段最合适</td></tr></tbody></table></div>';
       document.body.appendChild(box);

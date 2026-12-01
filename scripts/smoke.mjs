@@ -336,6 +336,7 @@ async function main() {
     await stage('1.5.86: what using it as a person showed - cards that are done, a group\'s last word, the greeting', async () => (await import('./smoke-fix-1586.mjs')).fix1586Checks({ check, readText }));
     await stage('1.5.87: a first start, the app\'s own notices, a message that did not go out', async () => (await import('./smoke-fix-1587.mjs')).fix1587Checks({ check, readText }));
     await stage('1.5.88: a draft changed on its card stays in the group as it went out', async () => (await import('./smoke-fix-1588.mjs')).fix1588Checks({ check, readText }));
+    await stage('1.5.89: one word for a bot, work that could not be done is not shown as done', async () => (await import('./smoke-fix-1589.mjs')).fix1589Checks({ check, readText }));
     await stage('1.5.67: one rule for every bot - existing, new, on another machine', async () => (await import('./smoke-group-1567.mjs')).allBotsChecks({ check, toolsMod, groupsMod, readText }));
     await stage('1.5.67: bots are told which shell runs their commands; a bash command on Windows is caught before it runs', async () => (await import('./smoke-group-1567.mjs')).shellChecks({ check, toolsMod, groupsMod }));
     await stage('1.5.67: the read guard is off unless the human turns it on', async () => (await import('./smoke-group-1567.mjs')).readGuardDefaultChecks({ check, toolsMod, groupsMod, readText }));
@@ -4375,7 +4376,7 @@ async function scenarioMcp({ home, toolsMod }) {
     const mach = ((await readText('../public/app/main/11-machines.js')) + (await readText('../public/app/main/11a-network.js')));
     const check1 = (await api('/api/checkup')).json;
     check('K32 isolation: the checkup has 「命令隔离」 on Windows (warn with 「设置单独账户」 until it is on); getting started asks once (on this computer, skippable)',
-      srv.includes("checkupItem('isolation', '命令隔离', 'warn', '机器人跑命令时用的是你的账户") && mach.includes("else if (action.kind === 'runner') setupRunnerAccount()")
+      srv.includes("checkupItem('isolation', '命令隔离', 'warn', '助手跑命令时用的是你的账户") && mach.includes("else if (action.kind === 'runner') setupRunnerAccount()")
       && bots.includes("appendIsolationAsk().catch(() => {});") && bots.includes("const ISOLATION_ASKED = 'lamplit.isolationAsked';") && bots.includes("'以后再说'")
       && (process.platform !== 'win32' || (check1?.items || []).some((i) => i.id === 'isolation')), JSON.stringify((check1?.items || []).map((i) => i.id)));
   }
@@ -4479,7 +4480,7 @@ async function scenarioMcp({ home, toolsMod }) {
     check('K33 queued: a GET already on its way is shared (opening the page sent /api/health five times); built-in skills in Chinese; the time zone list has the common ones first and a search box (上海 finds Shanghai); Linux shows 命令隔离 in green when the sandbox works',
       bots.includes('const apiInflight = new Map();') && (await readText('../skills/workspace-sweep.md')).includes('description: 把「工作区里现在怎么样了」写成一张 30 秒能读完的小纸条。')
       && core.includes('<optgroup label="常用">') && core.includes("'Asia/Shanghai': '上海 北京 中国'") && page.includes('id="tz-filter"')
-      && srv.includes("items.push(checkupItem('isolation', '命令隔离', 'ok', '机器人执行的命令在沙箱里跑"));
+      && srv.includes("items.push(checkupItem('isolation', '命令隔离', 'ok', '助手执行的命令在沙箱里跑"));
     const zhDocs = await readText('../site/docs.html');
     const enDocs = await readText('../site/en/docs.html');
     check('K33 docs: 「我的数据去了哪」 in both languages (no accounts, no statistics; the model provider, update checks, your own machines, what you let it use); the stop button, changing a routine\'s time, pairing a browser, the switch being in the desktop app',
@@ -4688,7 +4689,7 @@ async function scenarioMcp({ home, toolsMod }) {
     check('P17 app: each machine gets its own report thread (an off one is asked less often, up to 5 min) so it cannot hold the others back; an off machine\'s stream is retried up to once a minute',
       watch.includes('for (String hub : hubs) ensureReporter(hub);') && watch.includes('Math.min(300000L, 30000L * miss)') && watch.includes('Math.min(60000L, 1500L * attempt * attempt)')
       && watch.includes('new Thread(() -> syncFleet(h), "fleet:" + hub).start();'));
-    check('P17 app: while 「让机器人用这部手机」 is on the phone keeps a partial wake lock (released when it is off), and asks once through the system dialog to run free of battery optimisation; OPPO, vivo, Xiaomi and the like are pointed to App info as well',
+    check('P17 app: while 「让助手用这部手机」 is on the phone keeps a partial wake lock (released when it is off), and asks once through the system dialog to run free of battery optimisation; OPPO, vivo, Xiaomi and the like are pointed to App info as well',
       watch.includes('PowerManager.PARTIAL_WAKE_LOCK') && watch.includes('boolean want = PhoneAgentService.instance != null;') && watch.includes('releaseWake();')
       && man.includes('android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS') && man.includes('android.permission.WAKE_LOCK')
       && bridge.includes('ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS') && bridge.includes('isIgnoringBatteryOptimizations') && bridge.includes('ACTION_APPLICATION_DETAILS_SETTINGS'));
@@ -6056,7 +6057,7 @@ async function scenarioXhs159() {
 
   check('X4 team lead: changing a teammate\'s routine is an ordinary step on a machine given to the bots (asks on the human\'s computer), named without ids; long hand-offs go through a file',
     tools.includes("if (machineMode() === 'remote') return { risk: RISK.MEDIUM,")
-    && !tools.includes('别的机器人（${owner}）') && agentSrc.includes('go into a workspace file first; the message names the path'));
+    && !tools.includes('别的助手（${owner}）') && agentSrc.includes('go into a workspace file first; the message names the path'));
 
   const W = await import('../src/winrunner.mjs');
   const serverSrc = await readText('../src/server.mjs');
@@ -8925,7 +8926,7 @@ async function scenarioMachinesAndPolicy({ approvals, toolsMod }) {
     const page = await readText('../public/index.html');
     check('other machines: a picture, video or page not here is looked for on the other machines', page.includes('function findElsewhere(path)') && (page.match(/findElsewhere\(file\.path\)/g) || []).length >= 3 && page.includes('openPageViewer(file.page, elsewhereTitles.get(file.path) || null, card.dataset.machine)'));
     check('read aloud: while anything is read, a bar above the message box stops it; Esc and switching chats stop it too; a stop ends the rest of that answer', page.includes('id="speak-bar"') && page.includes("$('speak-stop')?.addEventListener('click', stopSpeaking)") && page.includes("event.key === 'Escape' && (speech.playing || speech.loading)") && page.includes('if (id !== state.botId) stopSpeaking();') && page.includes('if (id !== state.groupId) stopSpeaking();') && page.includes('state.readAloudTurn = false;') && page.includes('if ((speech.stopped || 0) > asked) return;'));
-    check('read aloud: replies get a button; the answer to a spoken (or, by choice, any) question is read aloud', page.includes('bubble.appendChild(speakButton(text, botId || state.botId))') && page.includes("const readThis = call.on || mode === 'always' || (mode === 'voice' && voice.spokeSinceSend);") && !page.includes('id="tts-voice"') && page.includes('id="tts-auto"') && page.includes('每个机器人的声音在「管理助手」里选'));
+    check('read aloud: replies get a button; the answer to a spoken (or, by choice, any) question is read aloud', page.includes('bubble.appendChild(speakButton(text, botId || state.botId))') && page.includes("const readThis = call.on || mode === 'always' || (mode === 'voice' && voice.spokeSinceSend);") && !page.includes('id="tts-voice"') && page.includes('id="tts-auto"') && page.includes('每个助手的声音在「管理助手」里选'));
   }
   // Tailscale key on a real machine: the write must end its input (cat waits for it), and a failure is said.
   {
@@ -9463,7 +9464,7 @@ async function scenarioMachinesAndPolicy({ approvals, toolsMod }) {
       check('desktops: "full" on a machine without XFCE uses openbox, and Settings says how to get XFCE', deskSrc.includes("const wantLight = desktopMode === 'light' || !have('xfce4-session');") && page.includes('这台机器还没装 XFCE，现在仍用轻量桌面：点下面的「安装 XFCE」。') && modes.json?.fullInstalled !== undefined);
     }
     const page = await readText('../public/index.html');
-    check('groups: the dialog offers bots on other machines; their messages show their name; the coordinator stays local', page.includes("api('/api/peers/bots')") && page.includes('function groupMemberById(id)') && page.includes("draft.members.find((id) => !String(id).includes('@'))") && page.includes('至少要有一位这台机器上的机器人来协调'));
+    check('groups: the dialog offers bots on other machines; their messages show their name; the coordinator stays local', page.includes("api('/api/peers/bots')") && page.includes('function groupMemberById(id)') && page.includes("draft.members.find((id) => !String(id).includes('@'))") && page.includes('至少要有一位这台机器上的助手来协调'));
   }
   // One-sentence rules: matched by meaning (a stand-in model here), ask wins.
   {
@@ -9787,7 +9788,7 @@ async function scenarioMachinesAndPolicy({ approvals, toolsMod }) {
     check('M21 empty answer: no words and no tool call (the output limit spent thinking) is sent back to try again, at most twice; a task that ends with nothing is "没做成", not done',
       agentSrc.includes("if (!response.toolCalls?.length && !String(response.content || '').trim() && emptyNudges < 2") && agentSrc.includes("response.finishReason === 'length'")
       // 1.5.66: nor one that still says it is not done after every go-on (smoke-group-1566 G66-2e).
-      && agentSrc.includes("task.status = res?.status === 'success' && !empty && !res.notDone ? 'done' : 'failed';"));
+      && agentSrc.includes("task.status = res?.status === 'success' && !empty && !res.notDone && !res.couldNot ? 'done' : 'failed';"));
     check('M21 stalls: the turn that only wrote the plan does not count as "not moving"; only turns it took on by itself do',
       agentSrc.includes('plan.stalls = done > (plan.lastDone || 0) || !plan.continuations ? 0 : (plan.stalls || 0) + 1;'));
     const pageM21 = await readText('../public/index.html');
@@ -9936,9 +9937,9 @@ async function scenarioMachinesAndPolicy({ approvals, toolsMod }) {
     const { splitReply } = await import('../src/agent.mjs');
     const long = [
       '修好了，在 1.2.121 里，还没发布。自测全部通过，四台机器都已经更新。',
-      '**改了什么**\n- 新机器人自带基础工具：读写自己工作区的文件、建文件夹、抓取网页、记笔记、在群里发言。\n- 按职责补工具：写代码、运维这类给命令行；调研、搜资料这类给浏览器。删除文件、改设置这些不会默认给。',
+      '**改了什么**\n- 新助手自带基础工具：读写自己工作区的文件、建文件夹、抓取网页、记笔记、在群里发言。\n- 按职责补工具：写代码、运维这类给命令行；调研、搜资料这类给浏览器。删除文件、改设置这些不会默认给。',
       '**实测**',
-      '1. 新建写 Python 的机器人：建出来就带命令行和读写文件，介绍的能力和实际一致。\n2. 只有基础工具的编剧运行 node --version：先申请命令行，批准后答出了版本号。',
+      '1. 新建写 Python 的助手：建出来就带命令行和读写文件，介绍的能力和实际一致。\n2. 只有基础工具的编剧运行 node --version：先申请命令行，批准后答出了版本号。',
       '步骤如下：',
       '```bash\nnpm run smoke\n\nnpm run check:i18n\n```',
       '**还没测的**\n群里任务板上负责人缺工具先申请这一路，和单聊用的是同一套卡片，但没在群里实际跑过。这里再多写几句，让这一段长一些，好看出来分条是按段落和标题来的。',
@@ -10400,7 +10401,7 @@ async function scenarioCalm1540() {
     await o.rt.runTurn({ botId: 'c40outside', text: '看看这台电脑' });
     check('C40-5 a look-only command that reads a place not opened is not on the shared card and is not covered by it: it asks by itself',
       // 1.5.67: the others run without a card at 标准 now; the place not opened is still a card of its own.
-      o.cards.length === 1 && o.cards[0].risk === 'HIGH' && !o.cards[0].batch && !o.cards[0].lookTurn && /没开放给机器人的位置/.test(o.cards[0].reason || '') && o.ran.length === 3,
+      o.cards.length === 1 && o.cards[0].risk === 'HIGH' && !o.cards[0].batch && !o.cards[0].lookTurn && /没开放给助手的位置/.test(o.cards[0].reason || '') && o.ran.length === 3,
       JSON.stringify(o.cards.map((x) => ({ batch: x.batch, lookTurn: x.lookTurn, risk: x.risk, reason: x.reason }))));
     const page = await readText('../public/index.html');
     const fs40 = await readText('../src/feishu.mjs');

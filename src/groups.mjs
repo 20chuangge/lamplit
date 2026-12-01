@@ -189,7 +189,7 @@ export async function createGroup({ name, members, coordinatorId, remotes } = {}
   assertMemberCount(memberIds);
 
   // The group runs on this machine, so the bot that speaks first must live here.
-  if (!firstLocal(memberIds)) throw groupError(400, 'GROUP_NEEDS_LOCAL', '群里至少要有一位这台机器上的机器人（由它来协调）');
+  if (!firstLocal(memberIds)) throw groupError(400, 'GROUP_NEEDS_LOCAL', '群里至少要有一位这台机器上的助手（由它来协调）');
   const wanted = String(coordinatorId ?? '').trim();
   const coordinator = wanted || firstLocal(memberIds);
   if (!memberIds.includes(coordinator) || isRemoteId(coordinator)) {
@@ -226,7 +226,7 @@ export async function updateGroup(id, patch = {}) {
   if (patch.members !== undefined) {
     next.members = normalizeMemberIds(patch.members);
     assertMemberCount(next.members);
-    if (!firstLocal(next.members)) throw groupError(400, 'GROUP_NEEDS_LOCAL', '群里至少要有一位这台机器上的机器人（由它来协调）');
+    if (!firstLocal(next.members)) throw groupError(400, 'GROUP_NEEDS_LOCAL', '群里至少要有一位这台机器上的助手（由它来协调）');
     next.remotes = keepRemotes({ ...current.remotes, ...(patch.remotes || {}) }, next.members);
   }
 

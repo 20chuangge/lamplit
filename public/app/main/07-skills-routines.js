@@ -118,7 +118,7 @@ async function loadBriefing() {
   $('brief-feishu').checked = Boolean(b.feishu);
   const last = b.lastRun ? `上次 ${fmtWhen(b.lastRun)}（${runStatusLabel(b.lastStatus)}）` : '';
   const next = b.enabled && b.nextRun ? `下次 ${fmtWhen(b.nextRun)}` : '';
-  $('brief-note').textContent = [next, last].filter(Boolean).join(' · ') || '助理会汇总过去 24 小时所有机器上的情况：要你处理的事、每个机器人做完了什么、新做的页面。';
+  $('brief-note').textContent = [next, last].filter(Boolean).join(' · ') || '助理会汇总过去 24 小时所有机器上的情况：要你处理的事、每个助手做完了什么、新做的页面。';
 }
 
 async function saveBriefing(extra = {}) {

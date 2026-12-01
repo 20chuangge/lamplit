@@ -122,7 +122,7 @@ const writeResolved = (r, ctx, content, append = false) => (r.named ? writeInsid
 const SENSITIVE_GRANTS = new Set(['shell', 'fs_delete', 'desktop_ui', 'browser_eval', 'browser_fill_secret',
   'bot_create', 'bot_update', 'bot_delete', 'bot_move', 'settings_update', 'file_send', 'cli_agent_run', 'mcp_call']);
 const GRANT_LABELS = { shell: '命令行', fs_delete: '删除文件', desktop_ui: '操作桌面', browser_eval: '在网页里运行脚本',
-  browser_fill_secret: '填写保险箱里的密码', bot_create: '新建机器人', bot_update: '修改机器人', bot_delete: '删除机器人', bot_move: '把机器人搬到另一台机器',
+  browser_fill_secret: '填写保险箱里的密码', bot_create: '新建助手', bot_update: '修改助手', bot_delete: '删除助手', bot_move: '把助手搬到另一台机器',
   settings_update: '修改设置', file_send: '发送文件', cli_agent_run: '编程助手', mcp_call: '连接应用' };
 const grantLabel = (names) => names.map((n) => GRANT_LABELS[n] || n).join('、');
 
@@ -970,7 +970,7 @@ export function createRegistry(deps) {
   add({
     name: 'phone',
     description:
-      'Work the human\'s Android phone like a person holding it: the one with Lamplit\'s 「让机器人用这部手机」 turned on (no cable, from every machine it is paired with), or one plugged into this computer with USB debugging. ' +
+      'Work the human\'s Android phone like a person holding it: the one with Lamplit\'s 「让助手用这部手机」 turned on (no cable, from every machine it is paired with), or one plugged into this computer with USB debugging. ' +
       'Actions: status (connected phones, locked or not, the app in front), look (a screenshot saved in the workspace plus the list of texts, buttons and boxes on screen with where to tap), ' +
       'tap (target = the words on it, or index i from look, or x/y; long=true for a long press), swipe (direction up/down/left/right; "up" scrolls down the page), ' +
       'type (text into the box with the cursor, or the box given by target; Chinese works; submit=true presses enter), key (back, home, enter, recent, delete, search), open (an app by its everyday name like 小红书 or its package), apps (installed apps), ' +
@@ -1756,7 +1756,7 @@ export function createRegistry(deps) {
     // own new instruction word for word instead. There it is an ordinary step
     // (runs unasked on 放手); on the human's computer it still asks.
     // Whose, by name (the card used to show the bot's id).
-    const owner = readJsonSync(path.join(P.botsDir, `${String(routine.botId).replace(/[^a-zA-Z0-9._-]/g, '_')}.json`), null)?.name || '另一个机器人';
+    const owner = readJsonSync(path.join(P.botsDir, `${String(routine.botId).replace(/[^a-zA-Z0-9._-]/g, '_')}.json`), null)?.name || '另一个助手';
     if (machineMode() === 'remote') return { risk: RISK.MEDIUM, reason: `${verb}「${owner}」名下的定时任务「${routine.name || '未命名'}」` };
     return { risk: RISK.HIGH, reason: `要${verb}「${owner}」名下的定时任务「${routine.name || '未命名'}」` };
   };
@@ -2289,7 +2289,7 @@ export function createRegistry(deps) {
     // A new bot that gets risky tools spelled out asks even a trusted bot.
     escalate: (args) => {
       const risky = (Array.isArray(args?.tools) ? args.tools : []).map(String).filter((t) => SENSITIVE_GRANTS.has(t));
-      return risky.length ? { risk: RISK.HIGH, reason: `新机器人要带上：${grantLabel(risky)}` } : null;
+      return risky.length ? { risk: RISK.HIGH, reason: `新助手要带上：${grantLabel(risky)}` } : null;
     },
     parameters: {
       type: 'object',
@@ -2355,7 +2355,7 @@ export function createRegistry(deps) {
       if (!Array.isArray(args?.tools)) return null;
       const current = new Set((await ctx?.bots?.getBot?.(String(args?.id || '')))?.tools || []);
       const added = args.tools.map(String).filter((t) => !current.has(t) && SENSITIVE_GRANTS.has(t));
-      return added.length ? { risk: RISK.HIGH, reason: `要给机器人加上：${grantLabel(added)}` } : null;
+      return added.length ? { risk: RISK.HIGH, reason: `要给助手加上：${grantLabel(added)}` } : null;
     },
     parameters: {
       type: 'object',
@@ -3191,16 +3191,19 @@ export function createRegistry(deps) {
 
   add({
     name: 'task_finish',
-    description: 'Declare the task complete. If you have not already written your answer this step, the summary IS what the human reads: give the result itself (the key content, the file paths or page where it is), not just "done".',
+    description: 'Declare the task complete. If you have not already written your answer this step, the summary IS what the human reads: give the result itself (the key content, the file paths or page where it is), not just "done". If you could NOT do what was asked (blocked, refused, something missing that only someone else can fix), pass done: false and say in the summary what stopped you and what is needed - a task board then shows it as not done instead of done, and nothing that depends on it is started as if it were.',
     risk: RISK.LOW,
     parameters: {
       type: 'object',
-      properties: { summary: { type: 'string', description: 'The result for the human: what was made or changed, the key content, and where it is (paths). Short, but never just "done".' } },
+      properties: {
+        summary: { type: 'string', description: 'The result for the human: what was made or changed, the key content, and where it is (paths). Short, but never just "done".' },
+        done: { type: 'boolean', description: 'false when the work could not be done; leave out (or true) when it was.' },
+      },
       required: ['summary'],
       additionalProperties: false,
     },
     async run(args) {
-      return { finished: true, summary: String(args?.summary || 'Done.') };
+      return { finished: true, summary: String(args?.summary || 'Done.'), ...(args?.done === false ? { couldNot: true } : {}) };
     },
   });
 

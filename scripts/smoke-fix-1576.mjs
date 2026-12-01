@@ -46,7 +46,7 @@ export async function fix1576Checks({ check, readText }) {
     JSON.stringify({ calm, gapReads, first, again, kept, later, cleared, alerts }));
 
   const said = [];
-  const rt = { balanceNote: () => { said.push(1); return 'DeepSeek 余额只剩 ¥1.50，随时可能用完：用完后机器人会停在半路。'; } };
+  const rt = { balanceNote: () => { said.push(1); return 'DeepSeek 余额只剩 ¥1.50，随时可能用完：用完后助手会停在半路。'; } };
   const note = A.lowBalanceNote(rt, {});
   check('BAL76-3 a turn the human starts carries that line to the bot, to be said first and then work as usual; a routine, a teammate\'s request and a turn inside another do not use it up; the server wires it (after every turn that is not an aside) and only asks a real DeepSeek account',
     /（系统：DeepSeek 余额只剩 ¥1\.50/.test(note) && /先用一句话把这件事原样告诉用户/.test(note) && /然后照常做/.test(note)

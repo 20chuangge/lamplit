@@ -111,7 +111,7 @@ async function runTask(task, { runDir, wsRoot }) {
     // A bot's id comes from its name, so an earlier run's bot had the same one:
     // count only what this run adds.
     const usageOf = async (id) => listOf(await api('/api/usage?days=2').catch(() => null), 'byBot').find((b) => b.key === id) || { tokens: 0, cost: 0 };
-    const made = await api('/api/bots', { method: 'POST', body: { name: `评测-${task.id}`, role: '评测用的临时机器人，跑完就删', tools: EVAL_TOOLS, eval: true, ...(EVAL_MODEL ? { model: EVAL_MODEL } : {}) } });
+    const made = await api('/api/bots', { method: 'POST', body: { name: `评测-${task.id}`, role: '评测用的临时助手，跑完就删', tools: EVAL_TOOLS, eval: true, ...(EVAL_MODEL ? { model: EVAL_MODEL } : {}) } });
     bot = made.bot || made;
     usageBefore = await usageOf(bot.id);
     usageAfter = () => usageOf(bot.id);
@@ -186,7 +186,7 @@ async function runTask(task, { runDir, wsRoot }) {
         if (r.botId === bot.id) await api(`/api/routines/${encodeURIComponent(r.id)}`, { method: 'DELETE' }).catch(() => {});
       }
       // ?forget=1: a test bot's name is not kept for the activity log (1.5.34).
-      await api(`/api/bots/${encodeURIComponent(bot.id)}?forget=1`, { method: 'DELETE' }).catch((err) => console.warn(`  ! 机器人 ${bot.id} 没删掉：${err.message}`));
+      await api(`/api/bots/${encodeURIComponent(bot.id)}?forget=1`, { method: 'DELETE' }).catch((err) => console.warn(`  ! 助手 ${bot.id} 没删掉：${err.message}`));
       // Deleting a bot keeps its history in data/deleted-bots (1.5.15); an evaluation bot's is not worth keeping.
       try {
         const kept = path.join(DATA_DIR, 'deleted-bots');

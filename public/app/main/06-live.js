@@ -859,7 +859,7 @@ function buildApprovalCard(data) {
   const always = data.remember?.key && !thinkButtons(data) ? el('button', 'btn approval-always', '以后都允许') : null;
   if (always) {
     always.type = 'button';
-    always.title = `以后${rememberWords(data.remember)}不再问你（机器人设置里可以撤销）`;
+    always.title = `以后${rememberWords(data.remember)}不再问你（助手设置里可以撤销）`;
   }
   // What 「以后都允许」 covers, said before the click (1.5.33: it read as "allow everything").
   const still = String(data.remember?.key || '').startsWith('shell:') ? '（危险操作和工作区外的改动照样会问）' : '';

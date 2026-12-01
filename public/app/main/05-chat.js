@@ -741,7 +741,7 @@ async function loadVoice() {
   const tts = v.tts || {};
   if ($('tts-auto')) {
     $('tts-auto').value = readAloudMode();
-    $('tts-state').textContent = tts.available ? '用上面同一个语音服务和密钥。每个机器人的声音在「管理助手」里选。' : '现在的语音服务不支持朗读：选硅基流动（或 OpenAI）并填密钥就能用。';
+    $('tts-state').textContent = tts.available ? '用上面同一个语音服务和密钥。每个助手的声音在「管理助手」里选。' : '现在的语音服务不支持朗读：选硅基流动（或 OpenAI）并填密钥就能用。';
   }
   return v;
 }
@@ -985,7 +985,7 @@ async function loadCliAgents(refresh = false) {
         const note = document.createElement('div');
         note.className = 'row-note';
         note.style.fontSize = 'var(--t-xs)';
-        note.textContent = `可选 ${a.models.length} 个：点输入框选，或直接填模型名。机器人交活时也可以临时换模型。`;
+        note.textContent = `可选 ${a.models.length} 个：点输入框选，或直接填模型名。助手交活时也可以临时换模型。`;
         row.appendChild(note);
       }
     }
@@ -1445,7 +1445,7 @@ function renderPages() {
   if (!box) return;
   box.innerHTML = '';
   const list = state.pages || [];
-  if (!list.length) box.appendChild(el('div', 'row-note', '这台机器上还没有页面。让机器人「把结果做成一个页面」试试。'));
+  if (!list.length) box.appendChild(el('div', 'row-note', '这台机器上还没有页面。让助手「把结果做成一个页面」试试。'));
   for (const p of list) {
     const row = el('div', 'vault-row');
     const head = el('div', 'vault-head');
@@ -1593,7 +1593,7 @@ function longBlock(label, text, { clampAt = 600, labelIsRaw = false } = {}) {
 const TOOL_TEXT = {
   vault_list: { label: '查看保险箱', title: '想看看保险箱里有哪些登录信息', impact: '只看名字，看不到密码。' },
   request_login: { label: '请你登录', title: '需要你填写登录信息', impact: '密码只进保险箱，不进聊天。' },
-  browser_fill_secret: { label: '填入登录信息', title: '想把保险箱里的登录信息填进网页', impact: '机器人看不到密码本身。' },
+  browser_fill_secret: { label: '填入登录信息', title: '想把保险箱里的登录信息填进网页', impact: '助手看不到密码本身。' },
   request_takeover: { label: '请你接管屏幕', title: '需要你接管屏幕', impact: '你来操作这一步。' },
   image_view: { label: '看图片', title: '想看一张图片', impact: '只读取，不改动。' },
   cli_agent_run: { label: '交给编程助手', title: '想把写代码的活交给 Claude Code / Codex / Cursor / Qoder', impact: '用你的订阅额度，在工作区的一个文件夹里写文件；勾了「运行命令」时还会运行命令。' },
@@ -1638,7 +1638,7 @@ const TOOL_TEXT = {
   browser_press: { label: '在网页上按键', title: '想在网页上按一个键', impact: '按回车可能会提交表单或选中一个选项。' },
   browser_steps: { label: '在网页上连着做几步', title: '想在网页上连着做几步', impact: '点击、输入、按键一个接一个做，可能触发页面上的操作，例如提交。' },
   budget_extend: { label: '超出今天的预算', title: '今天花到了每日预算，想接着做', impact: '同意后这个助手今天再放行一份预算；不同意它就停在这里。' },
-  phone_allow: { label: '申请手机操作不用问', title: '想在手机上的这个 App 里自己发送、发布', impact: '你同意后，这个机器人在这个 App 上做这类操作不再问你；付款仍然每次问。' },
+  phone_allow: { label: '申请手机操作不用问', title: '想在手机上的这个 App 里自己发送、发布', impact: '你同意后，这个助手在这个 App 上做这类操作不再问你；付款仍然每次问。' },
   browser_upload: { label: '往网页上传文件', title: '想把工作区里的文件传到网页上', impact: '文件会交给当前网页，比如发笔记的配图。' },
   browser_eval: { label: '运行网页脚本', title: '想在网页里运行一段脚本', impact: '脚本能读取或改动当前页面的内容。' },
   browser_download: { label: '下载文件', title: '想下载一个文件', impact: '文件会保存到这台电脑上。' },
@@ -1648,12 +1648,12 @@ const TOOL_TEXT = {
   browser_close: { label: '关闭浏览器', title: '想关上浏览器', impact: '会关闭当前打开的浏览器窗口。' },
   bot_message: { label: '转交给同事', title: '想把任务交给另一位助手', impact: '对方会用自己的工具和记忆独立完成，再回来汇报。' },
   bot_pass: { label: '交给下一位同事', title: '想把下一步交给另一位助手', impact: '对方接着做，这一位不等回复就结束。' },
-  routine_update: { label: '改定时任务', title: '想修改一条定时任务', impact: '改的是别的机器人名下的任务，所以先问你。' },
-  routine_delete: { label: '删定时任务', title: '想删除一条定时任务', impact: '删的是别的机器人名下的任务，所以先问你；删了就不会再跑。' },
+  routine_update: { label: '改定时任务', title: '想修改一条定时任务', impact: '改的是别的助手名下的任务，所以先问你。' },
+  routine_delete: { label: '删定时任务', title: '想删除一条定时任务', impact: '删的是别的助手名下的任务，所以先问你；删了就不会再跑。' },
   task_move: { label: '把任务搬到另一台机器', title: '想把这件事换到另一台机器上接着做', impact: '任务清单、进度和相关文件会传到那台机器；网站登录不会跟过去。' },
   group_handover: { label: '交给群里做', title: '想把整件事交给一个群', impact: '群里的协调者接手安排，结果发在群里。' },
   tell_human: { label: '请你拍板', title: '有件事需要你决定', impact: '在对话、手机和飞书里告诉你。' },
-  tool_request: { label: '申请工具', title: '想申请加上一些工具', impact: '同意后这个机器人一直能用这些工具，可以在机器人设置里关掉；有风险的操作照样会先问你。' },
+  tool_request: { label: '申请工具', title: '想申请加上一些工具', impact: '同意后这个助手一直能用这些工具，可以在助手设置里关掉；有风险的操作照样会先问你。' },
   bot_create: { label: '新建助手', title: '想新建一个助手', impact: '列表里会多一个成员，拥有你授予的工具。' },
   bot_update: { label: '修改助手', title: '想改一个助手的设置', impact: '会改名字、职责或它可用的工具。' },
   bot_delete: { label: '删除助手', title: '想删除一个助手', impact: '它的对话记录和群里的位置会一起消失，无法恢复。' },

@@ -309,7 +309,7 @@ async function renderPhoneBox() {
   const onPhone = Boolean(window.NightshiftShell && typeof window.NightshiftShell.phoneAgentEnabled === 'function');
   if ($('phone-agent-hint')) $('phone-agent-hint').hidden = onPhone || !data.phonePaired;
   if (!(data.devices || []).length) {
-    const how = '在手机上的 Lamplit 里打开「让机器人用这部手机」（不用数据线），或者用数据线连这台电脑、打开 USB 调试。';
+    const how = '在手机上的 Lamplit 里打开「让助手用这部手机」（不用数据线），或者用数据线连这台电脑、打开 USB 调试。';
     list.innerHTML = `<div class="machine-empty">${escapeHtml(data.error || (data.adb?.found ? `没有能用的手机。${how}` : `没有能用的手机。${how}${local ? '用数据线的话，这台电脑要装好 adb（Android platform-tools），或在下面填 adb.exe 的位置。' : ''}`))}</div>`;
     return;
   }
@@ -317,7 +317,7 @@ async function renderPhoneBox() {
     const via = d.via === 'app' ? '通过 Lamplit App（不用数据线）' : '数据线';
     const sub = d.state === 'unauthorized' ? '还没允许这台电脑：解锁手机，在弹窗里点「允许」'
       : d.state !== 'device' ? `状态：${d.state}`
-      : d.locked ? `${via} · 锁着屏（机器人会请你解锁）` : `${via}${d.appName || d.app ? ` · 前台：${d.appName || d.app}` : ''}`;
+      : d.locked ? `${via} · 锁着屏（助手会请你解锁）` : `${via}${d.appName || d.app ? ` · 前台：${d.appName || d.app}` : ''}`;
     return `<div class="machine-row"><div class="machine-avatar">${escapeHtml((d.model || '手').slice(0, 1))}</div><div class="machine-meta"><div class="machine-name">${escapeHtml(d.model || d.serial)}</div><div class="machine-sub">${escapeHtml(sub)}</div></div></div>`;
   }).join('');
 }
@@ -335,9 +335,9 @@ function renderPhoneAgentRow() {
   let on = false;
   try { on = Boolean(shell.phoneAgentEnabled()); } catch { /* old app */ }
   $('phone-agent-state').textContent = on
-    ? '已打开：你各台机器上的机器人可以用这部手机（不用数据线）。通知栏里有提示，点「停止」随时关掉。'
-    : '还没打开。打开后，你各台机器上的机器人不用数据线也能用这部手机：看屏幕、点、输入、打开 App。付款、发送、发布、同意条款每次都会先问你；锁屏时不会解锁，也不会输入密码。';
-  $('phone-agent-btn').textContent = on ? '去系统设置里关掉' : '打开「让机器人用这部手机」';
+    ? '已打开：你各台机器上的助手可以用这部手机（不用数据线）。通知栏里有提示，点「停止」随时关掉。'
+    : '还没打开。打开后，你各台机器上的助手不用数据线也能用这部手机：看屏幕、点、输入、打开 App。付款、发送、发布、同意条款每次都会先问你；锁屏时不会解锁，也不会输入密码。';
+  $('phone-agent-btn').textContent = on ? '去系统设置里关掉' : '打开「让助手用这部手机」';
   // Turning it off is the quiet choice; turning it on the main one (1.5.29).
   $('phone-agent-btn').classList.toggle('primary', !on);
   // 1.5.17: with the screen off the system puts Lamplit to sleep and the machines
@@ -360,7 +360,7 @@ function bindPhoneBox() {
     $('phone-agent-btn').dataset.bound = '1';
     $('phone-agent-btn').addEventListener('click', () => {
       try { window.NightshiftShell.openAccessibilitySettings(); } catch { /* old app */ }
-      toast('在系统设置里找到「Lamplit：让机器人用这部手机」，打开它，再回来');
+      toast('在系统设置里找到「Lamplit：让助手用这部手机」，打开它，再回来');
     });
     // Back from the system settings: show what is on now.
     document.addEventListener('visibilitychange', () => { if (!document.hidden) renderPhoneAgentRow(); });
@@ -761,7 +761,7 @@ function syncViewer() {
     const mode = state.computer?.desktop?.mode;
     if (hint) {
       hint.hidden = mode !== 'light' && mode !== 'kiosk';
-      if (!hint.hidden) hint.textContent = mode === 'kiosk' ? '这台机器的屏幕只显示机器人的浏览器，没有桌面；空着（黑屏）是正常的，机器人打开浏览器时会铺满这里。' : '轻量桌面：没有任务栏和图标，空着是正常的。机器人打开浏览器或程序时，窗口会出现在这里；接管后右键空白处有菜单。';
+      if (!hint.hidden) hint.textContent = mode === 'kiosk' ? '这台机器的屏幕只显示助手的浏览器，没有桌面；空着（黑屏）是正常的，助手打开浏览器时会铺满这里。' : '轻量桌面：没有任务栏和图标，空着是正常的。助手打开浏览器或程序时，窗口会出现在这里；接管后右键空白处有菜单。';
     }
   }
   if ($('pc-desktop')) $('pc-desktop').textContent = takeover ? '返回预览' : '接管桌面';
@@ -1261,7 +1261,7 @@ async function startRemoteProvision(options) {
     note.innerHTML = `<div style="margin-bottom:6px">地址：<b>${escapeHtml(job.hubUrl)}</b>`
       + (job.pairCode && !paired ? ` · ${escapeHtml('没能自动配对，切过去时填这个配对码：')}<b>${escapeHtml(job.pairCode)}</b>` : '')
       + '</div>'
-      + (job.desktopPending ? `<div style="margin-bottom:6px">${escapeHtml('机器人的桌面和浏览器在那台机器上后台继续安装（通常 3–8 分钟），装好后「电脑」面板自动可用；现在就可以先让机器人干活。')}</div>` : '')
+      + (job.desktopPending ? `<div style="margin-bottom:6px">${escapeHtml('助手的桌面和浏览器在那台机器上后台继续安装（通常 3–8 分钟），装好后「电脑」面板自动可用；现在就可以先让助手干活。')}</div>` : '')
       // Where the time went, so a slow install can be explained.
       + ((job.timings || []).filter((t) => t.ms >= 1000).length
         ? `<details class="install-times"><summary>${escapeHtml('每一步用时')}</summary>${(job.timings || []).filter((t) => t.ms >= 1000).map((t) => `<div>${escapeHtml(t.label)} · ${escapeHtml(secs(t.ms))}</div>`).join('')}</details>`

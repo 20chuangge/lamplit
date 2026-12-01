@@ -32,8 +32,8 @@ export const PHONE_NOT_ANSWERING_MESSAGE = 'the phone did not answer in time: it
  */
 export function reconnectingWords(model, updated) {
   return `The phone ${model} is connected, but Lamplit's phone service is not connected yet${updated ? ' since Lamplit was updated on the phone' : ' (Lamplit was updated or restarted, or the system disconnected it)'}. `
-    + '「让机器人用这部手机」 is still switched on - nobody turned it off. Opening Lamplit on the phone once connects it again (the phone shows a notice for that). '
-    + 'Tell the human: 「Lamplit 刚更新或重启过，机器人还没重新接上手机。在手机上打开一次 Lamplit 就好，开关不用动。」 Do not say it was turned off (不要说「被关掉了」). Then try again.';
+    + '「让助手用这部手机」 is still switched on - nobody turned it off. Opening Lamplit on the phone once connects it again (the phone shows a notice for that). '
+    + 'Tell the human: 「Lamplit 刚更新或重启过，助手还没重新接上手机。在手机上打开一次 Lamplit 就好，开关不用动。」 Do not say it was turned off (不要说「被关掉了」). Then try again.';
 }
 
 /**
@@ -49,12 +49,12 @@ export function whyGone(link) {
   const s = link.stale?.() || [];
   if (s.length) {
     const p = s[0];
-    return ` The phone ${p.model} is not connected to this machine right now (last seen ${p.minutes} min ago). The Lamplit app on it keeps reconnecting by itself (through the relay when this machine has one), so try again in a few minutes. If it lasts, ask the human to open Lamplit on the phone once. This is the connection, not the phone's settings: do not ask the human to change 「让机器人用这部手机」 or battery settings.`;
+    return ` The phone ${p.model} is not connected to this machine right now (last seen ${p.minutes} min ago). The Lamplit app on it keeps reconnecting by itself (through the relay when this machine has one), so try again in a few minutes. If it lasts, ask the human to open Lamplit on the phone once. This is the connection, not the phone's settings: do not ask the human to change 「让助手用这部手机」 or battery settings.`;
   }
   const o = link.off?.() || [];
   if (!o.length) return '';
   if (o[0].listed) return ` ${reconnectingWords(o[0].model, o[0].updated)}`;
-  return ` The phone ${o[0].model} is connected but 「让机器人用这部手机」 is off on it (an update of Lamplit or a cleaner app turns it off). Tell the human to turn it on again in the phone's settings (Lamplit shows a notice that opens the right page).`;
+  return ` The phone ${o[0].model} is connected but 「让助手用这部手机」 is off on it (an update of Lamplit or a cleaner app turns it off). Tell the human to turn it on again in the phone's settings (Lamplit shows a notice that opens the right page).`;
 }
 
 // 150 s, not 90 (1.5.17): a phone reports every 30 s, but one machine that
@@ -294,7 +294,7 @@ export function makePhoneExec({ adbPath = () => '', link, adbExec = runAdb }) {
     }
     if (args[0] === '-s' && String(args[1] || '').startsWith(PREFIX)) return app(String(args[1]).slice(PREFIX.length), args.slice(2), opts);
     const adb = adbPath();
-    if (!adb) throw fail('ADB_NOT_FOUND', 'no phone on a cable here (adb is not installed) and no phone with Lamplit\'s 「让机器人用这部手机」 turned on');
+    if (!adb) throw fail('ADB_NOT_FOUND', 'no phone on a cable here (adb is not installed) and no phone with Lamplit\'s 「让助手用这部手机」 turned on');
     return adbExec(adb, args, opts);
   }
   /**

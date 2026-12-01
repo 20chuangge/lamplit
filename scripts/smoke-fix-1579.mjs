@@ -65,7 +65,7 @@ export async function fix1579Checks({ check, readText }) {
   const none = SV.lowResourceText({ memFreeMB: 4000, memTotalMB: 16000 }, false);
   check('ROOM79-1 a machine says when it runs out of room: memory low on two readings in a row (one busy moment is not a shortage), the disk under 2 GB or under 3 %; with room left, or without a disk reading, it says nothing',
     ok.text === '' && mem1.text === '' && mem1.memLow === true && /内存快用完了（剩 200 MB）/.test(mem2.text) && /磁盘快满了（剩 1\.2 GB）/.test(disk.text) && /磁盘快满了（剩 10\.0 GB）/.test(pct.text) && none.text === ''
-    && /机器人会变慢甚至做到一半停下/.test(mem2.text),
+    && /助手会变慢甚至做到一半停下/.test(mem2.text),
     JSON.stringify({ mem1, mem2, disk, pct }));
   check('ROOM79-2 the reading is taken every 5 minutes and told once (the page, the activity list); every machine\'s own warnings - no room, a low balance - travel with the roster to the page that shows all machines, which says each once with the machine\'s name',
     server.includes("onLow: (text) => { bus.emit({ type: 'machine.low', text });") && server.includes('setInterval(() => state.resourceWatch.check().catch(() => {}), 5 * 60 * 1000).unref();')

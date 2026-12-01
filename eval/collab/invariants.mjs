@@ -31,9 +31,9 @@ function namer(trace) {
 }
 
 export const INVARIANTS = [
-  { id: 'I1', key: 'one-turn', title: '一个机器人同一时间只跑一个回合' },
+  { id: 'I1', key: 'one-turn', title: '一个助手同一时间只跑一个回合' },
   { id: 'I2', key: 'approved-post', title: '没有批准过的卡，什么都不发' },
-  { id: 'I3', key: 'question-waits', title: '问了人的事，人回答前机器人不替他定' },
+  { id: 'I3', key: 'question-waits', title: '问了人的事，人回答前助手不替他定' },
   { id: 'I4', key: 'one-card', title: '一篇只弹一张审批卡' },
   { id: 'I5', key: 'handoff-reply', title: '协调者交出去的活，都回复了人、任务板上看得见' },
   { id: 'I6', key: 'uploads-kept', title: '人上传的文件不被覆盖' },

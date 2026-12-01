@@ -59,7 +59,7 @@ export async function chatWindowChecks({ check, api, readText }) {
     src.includes('const items = chatWindow(records, limit, { keepStep: drawnStep }).map((record, index) => toMessageItem(record, index));')
     && src.includes('const messages = chatWindow(await groups.readGroupMessages(group.id, { limit: 0 }), limit);') && !src.includes('records.slice(-limit)'));
 
-  const made = await api('/api/bots', { method: 'POST', body: { name: '评测-cw68', role: '评测用的临时机器人', eval: true } });
+  const made = await api('/api/bots', { method: 'POST', body: { name: '评测-cw68', role: '评测用的临时助手', eval: true } });
   const botId = made.json?.bot?.id || made.json?.id;
   try {
     let compact = [];

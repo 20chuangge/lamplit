@@ -326,7 +326,7 @@ export function checkBoundary(name, args, { workspaceDir, policy = {}, remote = 
     if (place.ok && spec[1] && !place.write) {
       return { decision: outside, code: 'FOLDER_READ_ONLY', reason: `「${place.where}」只开放了读取，这一步要写入（${abs}）` };
     }
-    return { decision: outside, code: 'FOLDER_NOT_OPEN', reason: `这个位置没有开放给机器人（${abs}）；可以在 设置 → 边界 → 能访问的文件夹 里添加` };
+    return { decision: outside, code: 'FOLDER_NOT_OPEN', reason: `这个位置没有开放给助手（${abs}）；可以在 设置 → 边界 → 能访问的文件夹 里添加` };
   }
 
   if (name === 'shell') {
@@ -349,7 +349,7 @@ export function checkBoundary(name, args, { workspaceDir, policy = {}, remote = 
     const changesThere = WRITES_FILES.test(command) || />\s*"?[^\s"|&;]*\.(exe|com)\b/i.test(command);
     const away = named.filter((p) => !programs.has(norm(p)) && !placeOf(p, ctx).ok && !SYSTEM_PREFIXES.some((s) => inside(p, s)) && (changesThere || !programPlace(p)));
     if (away.length) {
-      return { decision: outside, code: 'FOLDER_NOT_OPEN', reason: `命令用到了没开放给机器人的位置：${away.slice(0, 3).join('、')}` };
+      return { decision: outside, code: 'FOLDER_NOT_OPEN', reason: `命令用到了没开放给助手的位置：${away.slice(0, 3).join('、')}` };
     }
   }
   return null;

@@ -148,7 +148,7 @@ function wireChrome() {
     const ui = vncUI();
     if (!ui?.rfb) { toast('画面还没连上', true); return null; }
     const res = await pushRemoteClip(ui.rfb, $('clip-text').value, { paste });
-    if (res.lossy) toast(paste ? '这台机器的剪贴板和浏览器都放不进中文，会变成 ?，请用「键盘」输入' : '中文放不进这台机器的剪贴板（会变成 ?）：点「发送并 Ctrl+V」直接输入到机器人的浏览器', true);
+    if (res.lossy) toast(paste ? '这台机器的剪贴板和浏览器都放不进中文，会变成 ?，请用「键盘」输入' : '中文放不进这台机器的剪贴板（会变成 ?）：点「发送并 Ctrl+V」直接输入到助手的浏览器', true);
     return res.ok ? { ui, typed: res.typed } : null;
   };
   $('clip-send').addEventListener('click', async () => {
@@ -158,7 +158,7 @@ function wireChrome() {
     const sent = await sendClip(true);
     if (!sent) return;
     closeClipDrawer();
-    if (sent.typed) { toast('已输入到机器人的浏览器'); return; }
+    if (sent.typed) { toast('已输入到助手的浏览器'); return; }
     const { ui } = sent;
     ui.sendKey(0xffe3, 'ControlLeft', true);
     ui.sendKey(0x76, 'KeyV');

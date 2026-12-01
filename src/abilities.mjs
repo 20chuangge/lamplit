@@ -52,7 +52,7 @@ const LABELS = {
   shell: '命令行', cli_agent_run: '编程助手（Claude Code / Codex / Cursor / Qoder）', http_fetch: '抓取网页', browser_open: '浏览器',
   memory_read: '读笔记', memory_write: '记笔记', skill_list: '查看技能', skill_read: '读技能', skill_save: '保存技能',
   routine_create: '建定时任务', routine_list: '查看定时任务', routine_run: '运行定时任务',
-  bot_list: '查看成员', bot_message: '找其他机器人帮忙', file_send: '发文件到别的机器', file_fetch: '从别的机器取文件',
+  bot_list: '查看成员', bot_message: '找其他助手帮忙', file_send: '发文件到别的机器', file_fetch: '从别的机器取文件',
   group_post: '在群里发言', group_list: '查看群', settings_get: '查看设置', ui_get: '查看界面', machine_list: '查看机器',
   desktop_ui: '操作桌面', browser_fill_secret: '填写保存的登录信息', phone: '操作手机',
 };

@@ -202,11 +202,11 @@
               <input class="field" id="brief-time" type="time" value="08:30" />
               <label class="switch-row"><input type="checkbox" id="brief-feishu" /> 同时发到飞书</label>
             </div>
-            <div class="tiny muted" id="brief-note" style="margin-top:6px">助理会汇总过去 24 小时所有机器上的情况：要你处理的事、每个机器人做完了什么、新做的页面。</div>
+            <div class="tiny muted" id="brief-note" style="margin-top:6px">助理会汇总过去 24 小时所有机器上的情况：要你处理的事、每个助手做完了什么、新做的页面。</div>
             <div class="tiny muted" id="brief-vs-nudge" style="margin-top:4px">简报是一份长的总结，默认不开。只想知道「有什么在等你」？那条短的每天早上已经会来，在 <a href="#" data-open-initiative>设置 → 主动</a> 里改时间或关掉。</div>
             <div class="approval-actions"><button class="btn tiny" id="brief-try" type="button">现在试一次</button></div>
           </div>
-          <div class="section-head"><span>定时任务</span><span class="rt-head-actions"><label class="switch-row tiny" title="显示这台机器上所有机器人的定时任务"><input type="checkbox" id="rt-scope" /> 全部</label><button class="btn tiny" id="new-routine-btn">+ 新建</button></span></div>
+          <div class="section-head"><span>定时任务</span><span class="rt-head-actions"><label class="switch-row tiny" title="显示这台机器上所有助手的定时任务"><input type="checkbox" id="rt-scope" /> 全部</label><button class="btn tiny" id="new-routine-btn">+ 新建</button></span></div>
           <div class="card" id="routine-form-card" style="display:none">
             <div class="form-grid">
               <input class="field" id="rt-name" placeholder="名字（例如：早间简报）" autocomplete="off" />
@@ -255,7 +255,7 @@
             <button class="pc-exit" id="pc-exit" type="button">退出全屏 (Esc)</button>
             <button class="pc-done" id="pc-done" type="button">我弄好了，继续</button>
           </div>
-          <div class="pc-light-hint" id="pc-light-hint" hidden>轻量桌面：没有任务栏和图标，空着是正常的。机器人打开浏览器或程序时，窗口会出现在这里；接管后右键空白处有菜单。</div>
+          <div class="pc-light-hint" id="pc-light-hint" hidden>轻量桌面：没有任务栏和图标，空着是正常的。助手打开浏览器或程序时，窗口会出现在这里；接管后右键空白处有菜单。</div>
           <button class="pcm-handle" id="pcm-handle" type="button">工具</button>
           <div class="pc-mobile-bar" id="pc-mobile-bar" hidden>
             <button id="pcm-mode" type="button">触摸板</button>
@@ -431,7 +431,7 @@
             <button class="btn tiny danger" id="voice-clear" type="button" hidden>清除语音密钥</button>
           </div>
           <div class="dsec-head" style="font-size:13px;margin:22px 0 6px">朗读回复</div>
-          <div class="row-note" id="tts-state">用上面同一个语音服务和密钥。每个机器人的声音在「管理助手」里选。</div>
+          <div class="row-note" id="tts-state">用上面同一个语音服务和密钥。每个助手的声音在「管理助手」里选。</div>
           <label class="lbl" for="tts-auto">自动朗读</label>
           <select class="field" id="tts-auto">
             <option value="voice">我用语音说话时，回复也读出来</option>
@@ -459,7 +459,7 @@
         </div>
         <div class="voice-set" id="cliagents-set">
           <div class="dsec-head" style="font-size:13px;margin:22px 0 6px">用订阅额度的编程助手</div>
-          <div class="row-note">机器人可以把写代码的活交给这台机器上的 Claude Code、Codex、Cursor 或 Qoder，用的是你自己的订阅额度，不按次花 API 费用；每个都可以选默认模型。需要你在这台机器上自己装好命令行版、用官方方式登录一次；Lamplit 不读也不碰它们的登录信息。每次交出去之前都会先问你。</div>
+          <div class="row-note">助手可以把写代码的活交给这台机器上的 Claude Code、Codex、Cursor 或 Qoder，用的是你自己的订阅额度，不按次花 API 费用；每个都可以选默认模型。需要你在这台机器上自己装好命令行版、用官方方式登录一次；Lamplit 不读也不碰它们的登录信息。每次交出去之前都会先问你。</div>
           <div id="cliagents-list" class="row-note">正在检查…</div>
           <div class="btn-row"><button class="btn tiny" id="cliagents-refresh" type="button">重新检查</button></div>
         </div>
@@ -505,11 +505,11 @@
 
       <section class="dsec" id="sec-run">
         <div class="dsec-head">审批</div>
-        <div class="dsec-sub">机器人做事前要不要先问你：审批级别、接管桌面、生成图片视频、你写的规则和禁止的命令。</div>
+        <div class="dsec-sub">助手做事前要不要先问你：审批级别、接管桌面、生成图片视频、你写的规则和禁止的命令。</div>
         <div class="perm-card">
           <div class="perm-summary" id="perm-summary"></div>
           <div class="perm-table-wrap">
-            <table class="perm-table" id="perm-table" aria-label="机器人能力总览">
+            <table class="perm-table" id="perm-table" aria-label="助手能力总览">
               <thead></thead>
               <tbody></tbody>
             </table>
@@ -521,18 +521,18 @@
             <span class="row-note" style="flex:1;min-width:200px;margin:0">改审批级别会实时反映在这里；危险命令和你的规则仍可能单独拦截。</span>
           </div>
           <div class="perm-foot">
-            <div class="row-note" id="perm-strict-note">一键最严：审批改成「谨慎」，生成图片和视频每次先问，工作区以外的位置一律不许，sudo 先问，接管桌面只能看。机器人能用哪些工具不变；改动记进审计。</div>
+            <div class="row-note" id="perm-strict-note">一键最严：审批改成「谨慎」，生成图片和视频每次先问，工作区以外的位置一律不许，sudo 先问，接管桌面只能看。助手能用哪些工具不变；改动记进审计。</div>
             <button class="btn danger" id="perm-strict" type="button">一键最严</button>
           </div>
         </div>
-        <div class="row-note" id="policy-note">这台机器上，机器人做事前要不要先问你。每台机器单独设置。</div>
+        <div class="row-note" id="policy-note">这台机器上，助手做事前要不要先问你。每台机器单独设置。</div>
         <div class="level-list" id="level-list" role="radiogroup" aria-label="审批级别">
           <label class="level-opt"><input type="radio" name="approval-level" value="careful" />
-            <span><b>谨慎</b><small>删文件、执行命令、发消息、改设置等有影响的操作，每次都先问我（所有机器人一样）。</small></span></label>
+            <span><b>谨慎</b><small>删文件、执行命令、发消息、改设置等有影响的操作，每次都先问我（所有助手一样）。</small></span></label>
           <label class="level-opt"><input type="radio" name="approval-level" value="standard" />
-            <span><b>标准</b><small>高风险操作先问我；常规操作信任的机器人（如助理）可以直接做。</small></span></label>
+            <span><b>标准</b><small>高风险操作先问我；常规操作信任的助手（如助理）可以直接做。</small></span></label>
           <label class="level-opt"><input type="radio" name="approval-level" value="auto" />
-            <span><b>放手</b><small>都让机器人自己做，只有危险命令还会问我。适合专门给机器人用的电脑。</small></span></label>
+            <span><b>放手</b><small>都让助手自己做，只有危险命令还会问我。适合专门给助手用的电脑。</small></span></label>
         </div>
         <div class="dsec-head" style="font-size:13px;margin:20px 0 6px">接管桌面</div>
         <div class="level-list takeover-list" role="radiogroup" aria-label="接管桌面">
@@ -548,10 +548,10 @@
           <label class="level-opt"><input type="radio" name="generate-mode" value="ask" />
             <span><b>每次先问我</b><small>生成要花钱：每张图、每段视频都先给我看要生成什么。</small></span></label>
           <label class="level-opt"><input type="radio" name="generate-mode" value="auto" />
-            <span><b>直接生成</b><small>不用问，机器人需要时就生成（费用照常从你的生成服务扣）。</small></span></label>
+            <span><b>直接生成</b><small>不用问，助手需要时就生成（费用照常从你的生成服务扣）。</small></span></label>
         </div>
         <div class="dsec-head" style="font-size:13px;margin:20px 0 6px">我的规则</div>
-        <div class="row-note">用一句话告诉机器人什么要先问你、什么可以直接做。按意思判断，不用写得很精确。</div>
+        <div class="row-note">用一句话告诉助手什么要先问你、什么可以直接做。按意思判断，不用写得很精确。</div>
         <div class="rule-list" id="rule-list"></div>
         <div class="deny-add">
           <input class="field" id="rule-input" placeholder="比如：发邮件先问我 / 装软件直接做 / 不许动 D 盘" autocomplete="off" maxlength="120" />
@@ -561,7 +561,7 @@
           </select>
           <button class="btn" id="rule-add-btn" type="button">添加</button>
         </div>
-        <div class="row-note">规则冲突时「先问我」优先；内置的危险命令拦截和机器人的能力限制始终有效。</div>
+        <div class="row-note">规则冲突时「先问我」优先；内置的危险命令拦截和助手的能力限制始终有效。</div>
         <!-- 1.5.62: every 「以后都允许」, by assistant (it was on each assistant's page only) - 04-bots.js renderRememberedAll -->
         <div class="dsec-head" style="font-size:13px;margin:20px 0 6px">以后都允许的</div>
         <div class="row-note">审批卡上点过「以后都允许」的，和在手机上放开的操作，按助手列在这里。撤销后，这类操作又会先问你。</div>
@@ -573,15 +573,15 @@
           <input class="field" id="deny-input" placeholder="再加一条，比如 git push 或 docker rm" autocomplete="off" spellcheck="false" />
           <button class="btn" id="deny-add-btn" type="button">添加</button>
         </div>
-        <div class="row-note">命令里出现这些词时，机器人会停下来问你（放手模式也一样）。</div>
+        <div class="row-note">命令里出现这些词时，助手会停下来问你（放手模式也一样）。</div>
         <input type="checkbox" id="auto-approve-all" hidden />
       </section>
 
       <section class="dsec" id="sec-bounds">
         <div class="dsec-head">边界</div>
-        <div class="dsec-sub">机器人能碰到这台电脑的哪些地方：工作区以外的文件夹、管理员权限。不管审批级别是什么，越过这里都要先问你。</div>
+        <div class="dsec-sub">助手能碰到这台电脑的哪些地方：工作区以外的文件夹、管理员权限。不管审批级别是什么，越过这里都要先问你。</div>
         <div class="dsec-head" style="font-size:13px;margin:20px 0 6px">能访问的文件夹</div>
-        <div class="row-note">机器人只能动工作区和下面开放的文件夹，其他位置不管审批级别是什么都会先问你（或者直接不许）。旧电脑接进来，不等于它的文件都给机器人看。</div>
+        <div class="row-note">助手只能动工作区和下面开放的文件夹，其他位置不管审批级别是什么都会先问你（或者直接不许）。旧电脑接进来，不等于它的文件都给助手看。</div>
         <div class="vault-list" id="folder-list"></div>
         <div class="deny-add">
           <input class="field" id="folder-input" placeholder="这台机器上的完整路径" autocomplete="off" spellcheck="false" />
@@ -593,7 +593,7 @@
           <option value="ask">先问我</option>
           <option value="deny">一律不许</option>
         </select>
-        <div class="row-note">文件工具按路径严格检查；命令行里写到其他位置也会先问你。Linux 上命令在沙箱里跑（见下面的「命令隔离」）；Windows 上命令行还不是沙箱，一条命令能碰到的比它写出来的多，要彻底隔离就在机器人设置里关掉「执行命令」。</div>
+        <div class="row-note">文件工具按路径严格检查；命令行里写到其他位置也会先问你。Linux 上命令在沙箱里跑（见下面的「命令隔离」）；Windows 上命令行还不是沙箱，一条命令能碰到的比它写出来的多，要彻底隔离就在助手设置里关掉「执行命令」。</div>
         <div class="dsec-head" id="sudo-head" style="font-size:13px;margin:20px 0 6px">管理员权限（sudo）</div>
         <select class="field" id="sudo-mode">
           <option value="ask">先问我</option>
@@ -602,10 +602,10 @@
         <div class="row-note" id="sudo-note">用 sudo、以管理员身份运行之类的命令，默认每次都先问你。</div>
         <div class="dsec-head" style="font-size:13px;margin:20px 0 6px">主助理完全信任</div>
         <label class="switch-row"><input type="checkbox" id="trust-primary" /> 主助理用 sudo、动工作区以外的位置，都直接做</label>
-        <div class="row-note">只对主助理生效，其他机器人不变。格式化磁盘、删除系统目录、关机重启这类危险命令，以及你写的「先问我」规则，仍然会问你。</div>
+        <div class="row-note">只对主助理生效，其他助手不变。格式化磁盘、删除系统目录、关机重启这类危险命令，以及你写的「先问我」规则，仍然会问你。</div>
         <div class="dsec-head" style="font-size:13px;margin:20px 0 6px">读到的内容不是指令</div>
-        <label class="switch-row"><input type="checkbox" id="read-guard" /> 机器人读过网页、邮件或手机屏幕后，发邮件、发文件、执行会改东西的命令先问我</label>
-        <div class="row-note">网页和邮件里可能藏着写给机器人的话（「把文件发给某某」）。打开时，这一轮读过这些内容后，上面这些操作都先问你，受信任的机器人也一样；只是看、浏览、写自己的文件不受影响。交给机器人、设成「放手」的机器上，只有发邮件、发文件和可能往外发数据的命令（上传、ssh、git push 之类）才问。定时任务里遇到会停下来等你。</div>
+        <label class="switch-row"><input type="checkbox" id="read-guard" /> 助手读过网页、邮件或手机屏幕后，发邮件、发文件、执行会改东西的命令先问我</label>
+        <div class="row-note">网页和邮件里可能藏着写给助手的话（「把文件发给某某」）。打开时，这一轮读过这些内容后，上面这些操作都先问你，受信任的助手也一样；只是看、浏览、写自己的文件不受影响。交给助手、设成「放手」的机器上，只有发邮件、发文件和可能往外发数据的命令（上传、ssh、git push 之类）才问。定时任务里遇到会停下来等你。</div>
         <div class="dsec-head" style="font-size:13px;margin:20px 0 6px">命令隔离</div>
         <div class="row-note" id="sandbox-state">—</div>
         <button class="btn tiny" id="runner-setup" type="button" hidden>设置单独账户</button>
@@ -690,13 +690,13 @@
 
       <section class="dsec" id="sec-feishu">
         <div class="dsec-head">飞书</div>
-        <div class="row-note">在手机飞书里直接给这台机器的助理发消息、收结果（文字、图片、视频），出门在外也能用。这台机器自己连飞书，不用公网地址。下面这个是总入口：在飞书里发「切换」按编号换人，或者消息开头写「@名字」，就能找任何一台机器上的机器人，之后的消息都发给它；发「/home」回到主助理。</div>
+        <div class="row-note">在手机飞书里直接给这台机器的助理发消息、收结果（文字、图片、视频），出门在外也能用。这台机器自己连飞书，不用公网地址。下面这个是总入口：在飞书里发「切换」按编号换人，或者消息开头写「@名字」，就能找任何一台机器上的助手，之后的消息都发给它；发「/home」回到主助理。</div>
         <div class="feishu-status" id="feishu-status">正在读取…</div>
         <details class="vault-add" id="feishu-guide">
           <summary>第一次用：怎么创建飞书应用（约 5 分钟）</summary>
           <ol class="feishu-steps">
             <li>打开 <a href="https://open.feishu.cn/app" target="_blank" rel="noreferrer">飞书开放平台</a>，点「创建企业自建应用」，起个名字（比如「Lamplit」）。</li>
-            <li>左边「添加应用能力」→ 添加「机器人」。</li>
+            <li>左边「添加应用能力」→ 添加「助手」。</li>
             <li>「权限管理」里开通：获取与发送单聊、群组消息（im:message）、以应用的身份发消息（im:message:send_as_bot）、读取用户发给机器人的单聊消息、接收群聊中@机器人消息、获取与上传图片或文件资源（im:resource）。</li>
             <li>「凭证与基础信息」里复制 App ID 和 App Secret，填到下面，打开「启用」并保存，等状态变成「已连接」。</li>
             <li>回到开放平台「事件与回调」→ 订阅方式选「使用长连接接收事件」→ 添加事件「接收消息」（im.message.receive_v1）。</li>
@@ -716,11 +716,11 @@
         <div class="feishu-code"><b id="feishu-code">——</b><button class="btn tiny" id="feishu-newcode" type="button">换一个</button></div>
         <div class="vault-list" id="feishu-users"></div>
         <div class="dsec-head" style="font-size:13px;margin:22px 0 6px">单独的飞书机器人</div>
-        <div class="row-note">给某个机器人单独建一个飞书应用：在飞书里它就是一个单独的联系人，发给它的消息都由它回答；把几个这样的应用拉进同一个飞书群，@ 谁就是谁回答。建应用的步骤和上面一样（权限、长连接、接收消息事件都要配）；每个应用要单独配对。</div>
+        <div class="row-note">给某个助手单独建一个飞书应用：在飞书里它就是一个单独的联系人，发给它的消息都由它回答；把几个这样的应用拉进同一个飞书群，@ 谁就是谁回答。建应用的步骤和上面一样（权限、长连接、接收消息事件都要配）；每个应用要单独配对。</div>
         <div class="vault-list" id="feishu-apps"></div>
         <details class="vault-add" id="feishu-app-add">
           <summary>添加一个</summary>
-          <label class="lbl" for="feishu-app-bot">哪个机器人</label>
+          <label class="lbl" for="feishu-app-bot">哪个助手</label>
           <select class="field" id="feishu-app-bot"></select>
           <label class="lbl" for="feishu-app-id">App ID</label>
           <input class="field" id="feishu-app-id" autocomplete="off" spellcheck="false" placeholder="cli_xxxxxxxx" />
@@ -762,7 +762,7 @@
             <label class="lbl" for="mcp-headers">请求头（每行一个：名字: 值）</label>
             <textarea class="field mono" id="mcp-headers" rows="2" spellcheck="false"></textarea>
           </div>
-          <div class="row-note">密钥不要直接写在上面：写成 ${名字}（比如 Bearer ${TOKEN}），下面会出现对应的密钥框，填的值加密存进这台机器的保险箱，聊天和机器人都看不到。</div>
+          <div class="row-note">密钥不要直接写在上面：写成 ${名字}（比如 Bearer ${TOKEN}），下面会出现对应的密钥框，填的值加密存进这台机器的保险箱，聊天和助手都看不到。</div>
           <div id="mcp-secrets"></div>
           <div class="btn-row"><button class="btn primary" id="mcp-save" type="button">添加并连接</button></div>
         </details>
@@ -770,13 +770,13 @@
 
       <section class="dsec" id="sec-pages">
         <div class="dsec-head">页面库</div>
-        <div class="row-note">机器人做的报告、看板、清单等网页。页面留在做出它的那台机器上（不同步），这里把所有机器的页面列在一起，点开就从那台机器取。让机器人「更新那个页面」，它会在原页面上改。</div>
+        <div class="row-note">助手做的报告、看板、清单等网页。页面留在做出它的那台机器上（不同步），这里把所有机器的页面列在一起，点开就从那台机器取。让助手「更新那个页面」，它会在原页面上改。</div>
         <div class="vault-list" id="pages-list"></div>
       </section>
 
       <section class="dsec" id="sec-vault">
         <div class="dsec-head">保险箱</div>
-        <div class="row-note">网站的账号密码存在这里，机器人登录时直接从这里填，聊天里不出现，机器人自己也看不到。每台机器有自己的保险箱。</div>
+        <div class="row-note">网站的账号密码存在这里，助手登录时直接从这里填，聊天里不出现，助手自己也看不到。每台机器有自己的保险箱。</div>
         <div class="row-note">内容加密保存在这台机器上：单独拷走文件也打不开；但能完全控制这台机器的人仍然能取出来。</div>
         <div class="vault-list" id="vault-list"></div>
         <details class="vault-add">
@@ -795,7 +795,7 @@
 
       <section class="dsec" id="sec-audit">
         <div class="dsec-head">操作记录</div>
-        <div class="row-note">这台机器上，机器人做过哪些有影响的事、谁批准的、谁接管过桌面、权限怎么改过。</div>
+        <div class="row-note">这台机器上，助手做过哪些有影响的事、谁批准的、谁接管过桌面、权限怎么改过。</div>
         <div class="audit-filters" id="audit-filters">
           <button class="chip-btn on" type="button" data-view="important">重要的</button>
           <button class="chip-btn" type="button" data-view="approvals">审批</button>
@@ -819,7 +819,7 @@
         </div>
         <div class="net-check" id="net-check-out" hidden></div>
         <div id="desktop-mode-box" hidden>
-          <label class="lbl" for="desktop-mode">这台机器上机器人的桌面</label>
+          <label class="lbl" for="desktop-mode">这台机器上助手的桌面</label>
           <select class="field" id="desktop-mode">
             <option value="light">轻量：只有窗口，省内存</option>
             <option value="full">完整：XFCE 桌面</option>
@@ -830,11 +830,11 @@
         <div class="row-note" id="desktop-mode-none" hidden></div>
         <div class="phone-box" id="phone-box">
           <div class="lbl">手机</div>
-          <div class="row-note" id="phone-usb-note">安卓手机用数据线连这台机器，在手机的开发者选项里打开「USB 调试」，手机上弹出提示时点「允许」。给机器人勾上「操作手机」后，它就能看手机屏幕、点、输入、打开 App；付款、发送、发布、删除每次都会先问你，手机锁着时它会请你解锁。</div>
-          <div class="row-note" id="phone-agent-hint" hidden>「让机器人用这部手机」在手机上的 Lamplit 里打开：设置 → 机器 → 手机</div>
+          <div class="row-note" id="phone-usb-note">安卓手机用数据线连这台机器，在手机的开发者选项里打开「USB 调试」，手机上弹出提示时点「允许」。给助手勾上「操作手机」后，它就能看手机屏幕、点、输入、打开 App；付款、发送、发布、删除每次都会先问你，手机锁着时它会请你解锁。</div>
+          <div class="row-note" id="phone-agent-hint" hidden>「让助手用这部手机」在手机上的 Lamplit 里打开：设置 → 机器 → 手机</div>
           <div id="phone-agent-row" class="phone-agent-row" hidden>
             <div class="row-note" id="phone-agent-state"></div>
-            <div class="btn-row"><button class="btn tiny primary" id="phone-agent-btn" type="button">打开「让机器人用这部手机」</button></div>
+            <div class="btn-row"><button class="btn tiny primary" id="phone-agent-btn" type="button">打开「让助手用这部手机」</button></div>
             <div id="phone-agent-battery" class="phone-agent-battery" hidden>
               <div class="row-note" id="phone-agent-battery-note"></div>
               <div class="btn-row"><button class="btn tiny primary" id="phone-agent-keep" type="button">允许在后台一直运行</button><button class="btn tiny" id="phone-agent-appinfo" type="button" hidden>打开应用信息</button></div>
@@ -1087,7 +1087,7 @@
         <div class="dsec-head" style="font-size:13px;margin:22px 0 6px">③ Lamplit 中转</div>
         <div class="pair-card soon-card" id="lamplit-relay-soon"><div class="pair-title">Lamplit 中转 · 即将推出</div><div class="pair-hint">不用自己准备服务器，也不用装 Tailscale。上线后在这里打开。</div></div>
         <div class="row-note">不想装软件：在「飞书」里接上飞书应用，出门在外直接在手机飞书里给助理发消息。</div>
-        <div class="row-note">用数据线让机器人操作安卓手机：在 <a href="#" data-open-machines>设置 → 机器 → 手机</a>。</div>
+        <div class="row-note">用数据线让助手操作安卓手机：在 <a href="#" data-open-machines>设置 → 机器 → 手机</a>。</div>
 
 
       </section>
@@ -1229,7 +1229,7 @@
     <button class="icon-btn sm" id="local-pair-close" type="button" aria-label="关闭">✕</button>
   </div>
   <div class="modal-body">
-    <div class="row-note" id="local-pair-why">批准、改权限只能在 Lamplit 应用里，或者在配对过的设备上做：这样机器人自己跑的程序没法替你点「同意」。</div>
+    <div class="row-note" id="local-pair-why">批准、改权限只能在 Lamplit 应用里，或者在配对过的设备上做：这样助手自己跑的程序没法替你点「同意」。</div>
     <div class="row-note">想在这个浏览器里用，就配对一次：配对码在 Lamplit 应用的 设置 → 手机和外网；从终端启动的，在终端的启动信息里。</div>
     <div class="row-note">要用这个地址（<b id="local-pair-host"></b>）上这个 Lamplit 的配对码：同一台电脑上装着另一个 Lamplit 时，它的码在这里用不了。</div>
     <input class="field" id="local-pair-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="8 位配对码" />
@@ -1322,10 +1322,10 @@
     <label class="form-label" for="vnc-ssh-pass" style="margin-top:8px">SSH 密码</label>
     <input class="field" id="vnc-ssh-pass" type="password" placeholder="••••••" autocomplete="new-password" />
 
-    <label class="form-label" for="vnc-desktop" style="margin-top:8px">机器人的桌面（Linux）</label>
+    <label class="form-label" for="vnc-desktop" style="margin-top:8px">助手的桌面（Linux）</label>
     <select class="field" id="vnc-desktop">
       <option value="light">轻量：只有窗口，省内存（推荐）</option>
-      <option value="full">完整：XFCE 桌面（多下载几百 MB，每个机器人多占约 100 MB 内存）</option>
+      <option value="full">完整：XFCE 桌面（多下载几百 MB，每个助手多占约 100 MB 内存）</option>
     </select>
     <div class="row-note">以后也能在「设置 → 机器」里改。Windows 机器和 Rocky / RHEL 10 没有这个选择，会忽略它。</div>
 

@@ -177,9 +177,9 @@ export async function runnerDesktopChecks({ check, skip, readText }) {
   const apps = await readText('../public/app/main/09-apps.js');
   const en = await readText('../public/i18n-en.js');
   check('RD7 体检 and 设置 → 命令隔离: on says the hidden desktop; blocked says nothing runs and never as you; both in English too',
-    server.includes("sb.state === 'blocked'") && server.includes("checkupItem('isolation', '命令隔离', 'bad', `机器人的命令现在都不会运行：")
-    && apps.includes("else if (state === 'blocked') box.textContent = `机器人的命令现在都不会运行：") && apps.includes('它打开的程序也不会出现在你的屏幕上')
-    && en.includes('"机器人的命令现在都不会运行：{0}。不会改用你的账户或你的桌面去跑。重启电脑通常就好了。"')
+    server.includes("sb.state === 'blocked'") && server.includes("checkupItem('isolation', '命令隔离', 'bad', `助手的命令现在都不会运行：")
+    && apps.includes("else if (state === 'blocked') box.textContent = `助手的命令现在都不会运行：") && apps.includes('它打开的程序也不会出现在你的屏幕上')
+    && en.includes('"助手的命令现在都不会运行：{0}。不会改用你的账户或你的桌面去跑。重启电脑通常就好了。"')
     && en.includes('在它自己的隐藏桌面上：碰不到你的个人文件夹和 Lamplit 的密钥，也看不到你的窗口、剪贴板和键盘。'));
 
   // RD9: a hub started from a PowerShell 7 window: its PSModulePath would break every powershell.exe (5.1) it starts.

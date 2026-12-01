@@ -13,7 +13,7 @@ const ABILITIES = [
   { id: 'phone', label: '操作手机', note: '连在这台电脑上的安卓手机：看屏幕、点、输入、打开 App', tools: ['phone'] },
   { id: 'memory', label: '记忆和技能', note: '记住你的习惯、保存做法', tools: ['memory_write', 'memory_read', 'skill_list', 'skill_read', 'skill_save'] },
   { id: 'routines', label: '定时任务', note: '', tools: ['routine_create', 'routine_list', 'routine_run'] },
-  { id: 'team', label: '建机器人和群、派活', note: '', tools: ['bot_list', 'bot_message', 'bot_create', 'bot_update', 'bot_delete', 'bot_move', 'group_create', 'group_post', 'group_list', 'group_update', 'group_delete'] },
+  { id: 'team', label: '建助手和群、派活', note: '', tools: ['bot_list', 'bot_message', 'bot_create', 'bot_update', 'bot_delete', 'bot_move', 'group_create', 'group_post', 'group_list', 'group_update', 'group_delete'] },
   { id: 'settings', label: '改设置', note: '模型、主题等', tools: ['settings_get', 'settings_update', 'ui_get', 'ui_set'] },
   { id: 'machines', label: '切换机器', note: '把任务交给另一台机器', tools: ['machine_list', 'machine_switch'] },
   { id: 'codecli', label: '交给编程助手（Claude Code / Codex / Cursor / Qoder）', note: '用你的订阅额度写代码，每次都先问你', tools: ['cli_agent_run'] },
@@ -531,14 +531,14 @@ async function apiRequest(path, options = {}) {
       state.afterPair = { path, options };
       if ($('local-pair-why')) {
         $('local-pair-why').textContent = /^\/api\/peers\/[^/]+\/(bots|groups)$/.test(path)
-          ? '在别的机器上新建助手或群组，只能在 Lamplit 应用里，或者在配对过的设备上做：这样机器人自己跑的程序没法借这台电脑去指挥别的机器。'
+          ? '在别的机器上新建助手或群组，只能在 Lamplit 应用里，或者在配对过的设备上做：这样助手自己跑的程序没法借这台电脑去指挥别的机器。'
           : /^\/api\/peers\//.test(path)
-          ? '和别的机器上的助手说话、看它的文件，只能在 Lamplit 应用里，或者在配对过的设备上：这样机器人自己跑的程序没法借这台电脑去指挥别的机器。'
+          ? '和别的机器上的助手说话、看它的文件，只能在 Lamplit 应用里，或者在配对过的设备上：这样助手自己跑的程序没法借这台电脑去指挥别的机器。'
           : /^\/api\/tailscale\//.test(path)
-            ? '装软件、改这台电脑怎么连网，只能在 Lamplit 应用里，或者在配对过的设备上做：这样机器人自己跑的程序没法替你装、替你卸。'
+            ? '装软件、改这台电脑怎么连网，只能在 Lamplit 应用里，或者在配对过的设备上做：这样助手自己跑的程序没法替你装、替你卸。'
             : /^\/api\/(backup|restore)(\/|$)/.test(path)
-              ? '备份和恢复只能在 Lamplit 应用里，或者在配对过的设备上做：备份里有这台机器的全部数据和钥匙，机器人自己跑的程序碰不到。'
-              : '批准、改权限只能在 Lamplit 应用里，或者在配对过的设备上做：这样机器人自己跑的程序没法替你点「同意」。';
+              ? '备份和恢复只能在 Lamplit 应用里，或者在配对过的设备上做：备份里有这台机器的全部数据和钥匙，助手自己跑的程序碰不到。'
+              : '批准、改权限只能在 Lamplit 应用里，或者在配对过的设备上做：这样助手自己跑的程序没法替你点「同意」。';
       }
       localPairOpen(true);
       // Said whole where the page shows it (1.5.33: 「保存失败：」 and nothing after).
@@ -1237,8 +1237,8 @@ async function appendIsolationAsk() {
   if (sb?.mode !== 'windows' || !['setup', 'off'].includes(sb.state) || messagesEl.querySelector('.isolation-ask')) return;
   const done = () => { try { localStorage.setItem(ISOLATION_ASKED, '1'); } catch { /* asked again next time */ } card.remove(); };
   const card = el('div', 'isolation-ask');
-  card.appendChild(el('b', '', '最后一步（可以跳过）：给机器人一个单独的账户？'));
-  card.appendChild(el('span', 'row-note', '开了以后，机器人执行的命令用一个隐藏的普通账户来跑，碰不到你的个人文件夹和 Lamplit 的密钥，没法替你点「同意」。要点一次管理员确认；以后在 设置 → 边界 里也能开。'));
+  card.appendChild(el('b', '', '最后一步（可以跳过）：给助手一个单独的账户？'));
+  card.appendChild(el('span', 'row-note', '开了以后，助手执行的命令用一个隐藏的普通账户来跑，碰不到你的个人文件夹和 Lamplit 的密钥，没法替你点「同意」。要点一次管理员确认；以后在 设置 → 边界 里也能开。'));
   const row = el('div', 'btn-row');
   const yes = el('button', 'btn tiny primary', '设置单独账户');
   yes.type = 'button';

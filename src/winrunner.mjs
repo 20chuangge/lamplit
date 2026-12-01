@@ -672,7 +672,7 @@ async function runAs(command, cwd, args = []) {
 export function readCheck(out = '', user = RUNNER_USER) {
   const text = String(out).replace(/\r/g, '');
   const refused = (/^LAMPLIT_RUNNER_DESKTOP: (.*)$/m.exec(text) || [])[1];
-  if (refused) return { state: 'blocked', reason: `给机器人单独开的桌面建不起来，机器人的命令现在都不会运行（${refused.replace(/^nothing ran - /, '').trim().slice(0, 200)}）`, where: '' };
+  if (refused) return { state: 'blocked', reason: `给助手单独开的桌面建不起来，助手的命令现在都不会运行（${refused.replace(/^nothing ran - /, '').trim().slice(0, 200)}）`, where: '' };
   const where = ((/^LAMPLIT_RUNNER_ON (.+)$/m.exec(text) || [])[1] || '').trim();
   const who = new RegExp(`\\\\${user}\\b`, 'i').test(text);
   const ownDesktop = /^[^\\]+\\lamplit-bots-[0-9a-f]+$/i.test(where) && !/^winsta0\\/i.test(where);
@@ -682,7 +682,7 @@ export function readCheck(out = '', user = RUNNER_USER) {
     state: 'off',
     where,
     reason: !who ? `用这个账户启动不了命令（${said}）` : /DATA-VISIBLE/.test(text) ? '这个账户读得到 Lamplit 的数据'
-      : !/WORKSPACE-OK/.test(text) ? '这个账户写不了工作区' : `命令没有跑在机器人自己的桌面上（${where || '不知道在哪'}）`,
+      : !/WORKSPACE-OK/.test(text) ? '这个账户写不了工作区' : `命令没有跑在助手自己的桌面上（${where || '不知道在哪'}）`,
   };
 }
 

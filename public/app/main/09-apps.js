@@ -165,11 +165,11 @@ function mcpServerPanel(s) {
   trust.addEventListener('change', () => patchMcp(s.id, { trust: trust.value }, trust.value === 'always' ? `「${s.name}」的工具以后不再问你` : `「${s.name}」的工具每次先问你`));
   const who = document.createElement('select');
   who.className = 'field';
-  who.appendChild(new Option('所有机器人都能用', 'all'));
+  who.appendChild(new Option('所有助手都能用', 'all'));
   for (const b of state.bots || []) who.appendChild(new Option(`只给「${b.name}」`, b.id));
   who.value = s.bots === 'all' ? 'all' : (Array.isArray(s.bots) && s.bots[0]) || 'all';
   who.addEventListener('change', () => patchMcp(s.id, { bots: who.value === 'all' ? 'all' : [who.value] }, '已保存'));
-  box.append(onLbl, el('label', 'lbl', '要不要先问你'), trust, el('label', 'lbl', '哪些机器人能用'), who);
+  box.append(onLbl, el('label', 'lbl', '要不要先问你'), trust, el('label', 'lbl', '哪些助手能用'), who);
   if (s.catalogId === 'email') box.appendChild(mailboxList(s));
   else if (s.secrets.length) {
     const sec = el('details', 'vault-add');
@@ -649,7 +649,7 @@ function loginCard(item) {
   if (args.site) card.appendChild(el('div', 'row-note', hostOfUrl(args.site)));
   const done = () => {
     card.querySelectorAll('input, .btn-row').forEach((n) => n.remove());
-    card.appendChild(el('div', 'login-saved', '✓ 已存进保险箱，机器人会用它登录'));
+    card.appendChild(el('div', 'login-saved', '✓ 已存进保险箱，助手会用它登录'));
   };
   const inputs = fields.map((label) => {
     const input = document.createElement('input');
@@ -807,8 +807,8 @@ function renderPolicy(policy) {
   if (box) box.checked = level === 'auto';
   if ($('policy-note')) {
     $('policy-note').textContent = policy?.mode === 'remote'
-      ? '这是一台远程机器，默认「放手」：机器人在工作区里做事不用逐条问你；开放文件夹以外的位置和 sudo 仍然先问你。'
-      : '这台电脑上，机器人做事前要不要先问你。每台机器单独设置。';
+      ? '这是一台远程机器，默认「放手」：助手在工作区里做事不用逐条问你；开放文件夹以外的位置和 sudo 仍然先问你。'
+      : '这台电脑上，助手做事前要不要先问你。每台机器单独设置。';
   }
   const rules = $('rule-list');
   if (rules) {
@@ -851,7 +851,7 @@ async function changeWorkspace(current, platform) {
   const hint = platform === 'win32' ? '比如 D:\\Lamplit 工作区' : '比如 /home/me/workspace';
   const answer = await askText({
     title: '更改工作区位置',
-    text: `填一个文件夹的完整路径（${hint}）。所有机器人都能在这里读写，别选放着重要资料的文件夹；原来工作区里的文件不会自动搬过去；换完 Lamplit 会重启几秒钟。留空 = 回到默认位置（${info.defaultPath}）。`,
+    text: `填一个文件夹的完整路径（${hint}）。所有助手都能在这里读写，别选放着重要资料的文件夹；原来工作区里的文件不会自动搬过去；换完 Lamplit 会重启几秒钟。留空 = 回到默认位置（${info.defaultPath}）。`,
     value: current,
     placeholder: hint,
     confirmLabel: '更改并重启',
@@ -887,7 +887,7 @@ function renderFolders(policy) {
   const move = el('button', 'btn tiny', '更改位置');
   move.type = 'button';
   move.addEventListener('click', () => changeWorkspace(policy?.workspace || '', policy?.platform).catch(() => {}));
-  row('工作区', `${policy?.workspace || ''} · 读写 · 所有机器人共用，生成的文件都放在这里`, [move]);
+  row('工作区', `${policy?.workspace || ''} · 读写 · 所有助手共用，生成的文件都放在这里`, [move]);
   for (const f of policy?.folders || []) {
     const mode = el('button', 'btn tiny', f.write ? '改成只读' : '允许写入');
     mode.type = 'button';
@@ -991,7 +991,7 @@ function renderPermOverview() {
   const body = table.querySelector('tbody');
   head.innerHTML = '';
   const headRow = document.createElement('tr');
-  headRow.appendChild(el('th', '', '机器人'));
+  headRow.appendChild(el('th', '', '助手'));
   for (const cap of PERM_CAPS) headRow.appendChild(el('th', '', cap.label));
   head.appendChild(headRow);
   body.innerHTML = '';
@@ -1011,7 +1011,7 @@ function renderPermOverview() {
   }
   if (!bots.length) {
     const row = document.createElement('tr');
-    const cell = el('td', 'row-note', '还没有机器人');
+    const cell = el('td', 'row-note', '还没有助手');
     cell.colSpan = PERM_CAPS.length + 1;
     row.appendChild(cell);
     body.appendChild(row);
@@ -1035,27 +1035,27 @@ function renderSandboxState(s) {
   if (s?.mode === 'windows') {
     clearTimeout(renderSandboxState.poll);
     box.classList.toggle('warn-note', state === 'off' || state === 'setup' || state === 'blocked');
-    if (state === 'on') box.textContent = '已开启：机器人执行的命令用单独的 Windows 账户 lamplit-runner 来跑，看不到你的用户文件夹（C:\\Users\\你），包括 Lamplit 自己的数据（密钥、配对凭据、保险箱）；工作区和开放的文件夹照常可用，Python、ffmpeg 这类装在你用户文件夹里的工具可以运行。其他磁盘（比如 D 盘）按 Windows 默认，所有账户都能读写。命令跑在它自己的隐藏桌面上，看不到你的窗口、剪贴板和键盘；它打开的程序也不会出现在你的屏幕上。以管理员身份运行的命令、你批准越过边界的那一步，用你自己的账户。';
-    else if (state === 'blocked') box.textContent = `机器人的命令现在都不会运行：${s.reason || '给机器人单独开的桌面建不起来'}。不会改用你的账户或你的桌面去跑。重启电脑通常就好了。`;
+    if (state === 'on') box.textContent = '已开启：助手执行的命令用单独的 Windows 账户 lamplit-runner 来跑，看不到你的用户文件夹（C:\\Users\\你），包括 Lamplit 自己的数据（密钥、配对凭据、保险箱）；工作区和开放的文件夹照常可用，Python、ffmpeg 这类装在你用户文件夹里的工具可以运行。其他磁盘（比如 D 盘）按 Windows 默认，所有账户都能读写。命令跑在它自己的隐藏桌面上，看不到你的窗口、剪贴板和键盘；它打开的程序也不会出现在你的屏幕上。以管理员身份运行的命令、你批准越过边界的那一步，用你自己的账户。';
+    else if (state === 'blocked') box.textContent = `助手的命令现在都不会运行：${s.reason || '给助手单独开的桌面建不起来'}。不会改用你的账户或你的桌面去跑。重启电脑通常就好了。`;
     else if (state === 'setting-up') { box.textContent = '正在设置：在弹出的管理员确认里点「是」…'; renderSandboxState.poll = setTimeout(() => loadPolicy().catch(() => {}), 2500); }
     else if (state === 'unknown') { box.textContent = '正在检查单独账户…'; renderSandboxState.poll = setTimeout(() => loadPolicy().catch(() => {}), 3000); }
-    else if (state === 'setup') box.textContent = `机器人跑命令时用的是你的账户。点「设置单独账户」，让它用一个单独的账户（lamplit-runner），更安全；会弹一次管理员确认。${s.reason ? `上次没成功：${s.reason}。` : ''}`;
+    else if (state === 'setup') box.textContent = `助手跑命令时用的是你的账户。点「设置单独账户」，让它用一个单独的账户（lamplit-runner），更安全；会弹一次管理员确认。${s.reason ? `上次没成功：${s.reason}。` : ''}`;
     else box.textContent = `没有生效：${s.reason || '原因不明'}。命令照常用你自己的账户运行。可以再点一次「设置单独账户」。`;
     return;
   }
-  if (state === 'na') box.textContent = '这台机器上机器人执行的命令没有隔离。';
+  if (state === 'na') box.textContent = '这台机器上助手执行的命令没有隔离。';
   else if (state === 'unknown') box.textContent = '正在检查这台机器能不能用沙箱…';
   else if (state === 'off') box.textContent = `没有生效：${s.reason || '原因不明'}。命令照常运行，但看得到 Lamplit 自己的数据。`;
-  else if (s.mode === 'open') box.textContent = '已开启：机器人执行的命令在沙箱里跑，看不到 Lamplit 自己的数据（密钥、配对凭据、保险箱）。这台机器交给了机器人（放手），其他位置照常可用。用 sudo 的命令不在沙箱里。';
+  else if (s.mode === 'open') box.textContent = '已开启：助手执行的命令在沙箱里跑，看不到 Lamplit 自己的数据（密钥、配对凭据、保险箱）。这台机器交给了助手（放手），其他位置照常可用。用 sudo 的命令不在沙箱里。';
   // 1.5.63: with a network of its own the sandbox reaches the internet, not this machine's local-only ports.
-  else if (s.net?.state === 'own') box.textContent = '已开启：机器人执行的命令在沙箱里跑，看不到 Lamplit 自己的数据（密钥、配对凭据、保险箱）；系统只读，个人文件夹里只看得到工作区和开放的文件夹。每个机器人有自己的 /tmp，看不到你的 /tmp、你的屏幕和登录会话；它启动的图形程序只会开在它自己的屏幕上，这台机器没给它开屏幕时就打不开图形窗口。沙箱有自己的网络：能上网，但连不到这台机器上只对本机开放的端口（比如本机的数据库、开发服务器）。用 sudo 的命令、你批准越过边界的那一步不在沙箱里。';
-  else box.textContent = '已开启：机器人执行的命令在沙箱里跑，看不到 Lamplit 自己的数据（密钥、配对凭据、保险箱）；系统只读，个人文件夹里只看得到工作区和开放的文件夹。每个机器人有自己的 /tmp，看不到你的 /tmp、你的屏幕和登录会话；它启动的图形程序只会开在它自己的屏幕上，这台机器没给它开屏幕时就打不开图形窗口。用 sudo 的命令、你批准越过边界的那一步不在沙箱里。';
+  else if (s.net?.state === 'own') box.textContent = '已开启：助手执行的命令在沙箱里跑，看不到 Lamplit 自己的数据（密钥、配对凭据、保险箱）；系统只读，个人文件夹里只看得到工作区和开放的文件夹。每个助手有自己的 /tmp，看不到你的 /tmp、你的屏幕和登录会话；它启动的图形程序只会开在它自己的屏幕上，这台机器没给它开屏幕时就打不开图形窗口。沙箱有自己的网络：能上网，但连不到这台机器上只对本机开放的端口（比如本机的数据库、开发服务器）。用 sudo 的命令、你批准越过边界的那一步不在沙箱里。';
+  else box.textContent = '已开启：助手执行的命令在沙箱里跑，看不到 Lamplit 自己的数据（密钥、配对凭据、保险箱）；系统只读，个人文件夹里只看得到工作区和开放的文件夹。每个助手有自己的 /tmp，看不到你的 /tmp、你的屏幕和登录会话；它启动的图形程序只会开在它自己的屏幕上，这台机器没给它开屏幕时就打不开图形窗口。用 sudo 的命令、你批准越过边界的那一步不在沙箱里。';
 }
 
 async function applyStrictPermissions() {
   const ok = await askConfirm({
     title: '收紧这台机器？',
-    text: '审批级别改为「谨慎」，生成图片/视频每次先问，其他位置一律不许，sudo 先问，接管桌面改为「只能看」。机器人的工具授权不变；这些改动会写进审计。',
+    text: '审批级别改为「谨慎」，生成图片/视频每次先问，其他位置一律不许，sudo 先问，接管桌面改为「只能看」。助手的工具授权不变；这些改动会写进审计。',
     confirmLabel: '一键最严',
   });
   if (!ok) return;

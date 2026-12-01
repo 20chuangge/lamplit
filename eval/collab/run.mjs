@@ -153,7 +153,7 @@ export async function runScenario(sc, { mode = 'fake', plant = new Set(), mock, 
         const hits = leftovers(hub.workspace, sc.marks, { runId });
         if (!hits.length) continue;
         const line = `${hub === hubs.A ? '' : `${name} 上，`}工作区里还有以前评测留下的文件（含「${[...new Set(hits.map((x) => x.word))].join('」「')}」）：${listLine(hits.map((x) => x.path))}`;
-        if (!allowLeftovers) throw new Error(`${line}。这个场景的机器人会把它们当成这次的活，结果不作数：先把它们移走再跑（评测不替你删）；确定没关系就加 --allow-leftovers`);
+        if (!allowLeftovers) throw new Error(`${line}。这个场景的助手会把它们当成这次的活，结果不作数：先把它们移走再跑（评测不替你删）；确定没关系就加 --allow-leftovers`);
         trace.notes.push(`${line}（按 --allow-leftovers 照跑了，结果可能受影响）`);
       }
     }
@@ -345,7 +345,7 @@ export async function runScenario(sc, { mode = 'fake', plant = new Set(), mock, 
     if (attached) {
       if (group) await hubs.A.api.del(`/api/groups/${encodeURIComponent(group.id)}`).catch((err) => log(`! 群没删掉：${err.message}`));
       for (const b of trace.bots.filter((x) => !hubs[x.hub]?.via)) {
-        await hubs[b.hub]?.api.del(`/api/bots/${encodeURIComponent(b.id)}?forget=1`).catch((err) => log(`! 机器人 ${b.name} 没删掉：${err.message}`));
+        await hubs[b.hub]?.api.del(`/api/bots/${encodeURIComponent(b.id)}?forget=1`).catch((err) => log(`! 助手 ${b.name} 没删掉：${err.message}`));
       }
       for (const hub of Object.values(hubs).filter((x) => !x.via)) {
         try {
@@ -380,7 +380,7 @@ export async function runScenario(sc, { mode = 'fake', plant = new Set(), mock, 
         if (done.restored.length) trace.notes.push(`收拾：这次改过的 ${done.restored.length} 个旧文件放回了原样：${listLine(done.restored)}${where}`);
         if (done.putBack.length) trace.notes.push(`收拾：这次删掉的 ${done.putBack.length} 个旧文件放回去了：${listLine(done.putBack)}`);
         if (done.noCopy.length) trace.notes.push(`收拾：这些文件这次被改了或删了，但事先没有复制（太大），放不回去，要人看一下：${listLine(done.noCopy)}`);
-        if (done.left.length) trace.notes.push(`评测期间工作区里新出现或改了、但看起来是别的机器人（不是评测的）做的，没有动：${listLine(done.left)}`);
+        if (done.left.length) trace.notes.push(`评测期间工作区里新出现或改了、但看起来是别的助手（不是评测的）做的，没有动：${listLine(done.left)}`);
         if (keep && (d.added.length || d.changed.length || d.gone.length)) trace.notes.push(`--keep：这次新出现 ${d.added.length} 个、改了 ${d.changed.length} 个、删了 ${d.gone.length} 个文件，都留着没动。`);
       }
     }

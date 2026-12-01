@@ -864,11 +864,11 @@ public class NightshiftWatcher extends Service {
         if (listed) {
             // 1.5.67: after an update a bot still told the human it was "被关掉了". Say what it is, and give the words.
             return "Lamplit's phone service is not connected yet" + (afterUpdate ? " since Lamplit was updated on the phone" : " (Lamplit was updated or restarted, or the system disconnected it)")
-                    + ". 「让机器人用这部手机」 is still switched on - nobody turned it off. Opening Lamplit on the phone once connects it again (the phone shows a notice for that). "
-                    + "Tell the human: 「Lamplit 刚更新或重启过，机器人还没重新接上手机。在手机上打开一次 Lamplit 就好，开关不用动。」 Do not say it was turned off (不要说「被关掉了」). Then try again.";
+                    + ". 「让助手用这部手机」 is still switched on - nobody turned it off. Opening Lamplit on the phone once connects it again (the phone shows a notice for that). "
+                    + "Tell the human: 「Lamplit 刚更新或重启过，助手还没重新接上手机。在手机上打开一次 Lamplit 就好，开关不用动。」 Do not say it was turned off (不要说「被关掉了」). Then try again.";
         }
         // 1.5.71: says what is known and what is not - 11-25 a bot told the human it was "省电优化杀后台", its own guess.
-        return "「让机器人用这部手机」 is off on the phone: ask the human to turn it on in Lamplit (设置 → 机器 → 手机). "
+        return "「让助手用这部手机」 is off on the phone: ask the human to turn it on in Lamplit (设置 → 机器 → 手机). "
                 + "Why it is off is not known from here (the human may have switched it off): do not name a cause and do not ask the human to change battery or cleaner settings.";
     }
 

@@ -85,7 +85,7 @@ export async function uxChecks({ check, readText }) {
       !machines.includes('id="relay-box"') && at('relay-box') > at('tsx-box') && at('relay-box') < at('tunnel-box') && raw.includes('Tailscale 加速（国内中转站）')
       && /和下面的「自建中转」不一样/.test(raw) && page.includes("action: { kind: 'settings', target: 'sec-pair', label: 'Tailscale 加速' }"));
     check('UX12 the titles of these parts are in normal case (not TAILSCALE), and a phone on a cable is pointed to 机器',
-      page.includes('.pair-title {') && raw.includes('class="pair-title"') && raw.includes('用数据线让机器人操作安卓手机'));
+      page.includes('.pair-title {') && raw.includes('class="pair-title"') && raw.includes('用数据线让助手操作安卓手机'));
     const server = await readText('../src/server.mjs');
     check('UX13 switching to a machine that lets nothing in says so for any device, and where to turn it on (not 「允许手机连接」 as if it were about phones only)',
       !server.includes('没有打开允许手机连接，先在它上面打开再试') && server.includes('现在不让别的设备连进来') && page.includes('这个开关在电脑上的 Lamplit 应用里'));
@@ -130,12 +130,12 @@ export async function uxChecks({ check, readText }) {
       && page.includes("ONBOARD_WHY[name] || p?.blurb || ''") /* 1.5.61: three providers, said why */ && !page.includes('`默认模型 ${p.models[0]}`') && /不花钱/.test(cat.find((p) => p.name === 'mock')?.note || ''), JSON.stringify(doubao || null));
     check('UX20 the model page in the demo hides 接口地址 / 模型 / API 密钥',
       page.includes("const demo = provider === 'mock';") && page.includes("for (const id of ['set-baseurl', 'set-model', 'set-apikey'])"));
-    check('UX21 成本 leads with one line of money (「大约花了」, 「一个月约」), or what to do when the price is unknown; the details fold; 「按助手」 not 「按机器人」; Lamplit\'s own calls are named',
+    check('UX21 成本 leads with one line of money (「大约花了」, 「一个月约」), or what to do when the price is unknown; the details fold; 「按助手」 not 「按助手」; Lamplit\'s own calls are named',
       page.includes('id="usage-headline"') && page.includes('大约花了') && page.includes('一个月约') && page.includes('把每百万 tokens 的价格填到下面「模型单价」里')
       && page.includes('<summary>明细</summary>') && page.includes('>按助手</div>') && page.includes("'Lamplit 自己（测试连接、体检、翻译）'"));
     const server = await readText('../src/server.mjs');
-    check('UX22 命令隔离 is said one way in plain words (体检, 边界, the card): 「机器人跑命令时用的是你的账户」, no 「本机密钥，绕过」',
-      server.includes('机器人跑命令时用的是你的账户') && !server.includes('理论上能读到 Lamplit 的本机密钥') && page.includes('机器人跑命令时用的是你的账户') && agent.includes('机器人跑命令时用的是你的账户'));
+    check('UX22 命令隔离 is said one way in plain words (体检, 边界, the card): 「助手跑命令时用的是你的账户」, no 「本机密钥，绕过」',
+      server.includes('助手跑命令时用的是你的账户') && !server.includes('理论上能读到 Lamplit 的本机密钥') && page.includes('助手跑命令时用的是你的账户') && agent.includes('助手跑命令时用的是你的账户'));
     check('UX23 审批\'s chips are its own settings only (其他位置 and sudo live in 边界); on Windows 边界 says 管理员权限, not sudo',
       !page.includes("['sudo', policy.sudo === 'allow'") && !page.includes("['其他位置', policy.outside") && page.includes("$('sudo-head').textContent = win ? '管理员权限'"));
     check('UX24 连接应用 says 「接口」 not 「MCP」 to a newcomer; X says first that it needs an X developer account',

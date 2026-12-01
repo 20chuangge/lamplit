@@ -163,12 +163,12 @@ export async function collabSelfChecks({ check }) {
       fs.rmSync(W('old', 'b.md'));
       fs.mkdirSync(W('eval', '丙站'), { recursive: true });
       fs.writeFileSync(W('eval', '丙站', 'shot.png'), Buffer.alloc(10, 1));
-      fs.writeFileSync(W('old', 'c.md'), '别的机器人改的');
+      fs.writeFileSync(W('old', 'c.md'), '别的助手改的');
       const d = diff(ws, snap);
       const done = restore(ws, snap, d, { backupDir: path.join(tmp, 'backup'), owner: (x) => (x === 'old/c.md' ? 'other' : 'eval') });
       check('COLLAB-9 a workspace not ours: an earlier run\'s file with the scenario\'s words is found (uploads aside); after the scenario a new file (a screenshot no bot named too) is removed and kept in the backup, a file written over and one removed are put back, what another bot did is left and said, the folders the run made are gone',
         lefts.length === 0 && lefts2.length === 1 && lefts2[0].path === 'old/log.md'
-        && fs.readFileSync(W('old', 'a.md'), 'utf8') === '原来的 a' && fs.readFileSync(W('old', 'b.md'), 'utf8') === '原来的 b' && fs.readFileSync(W('old', 'c.md'), 'utf8') === '别的机器人改的'
+        && fs.readFileSync(W('old', 'a.md'), 'utf8') === '原来的 a' && fs.readFileSync(W('old', 'b.md'), 'utf8') === '原来的 b' && fs.readFileSync(W('old', 'c.md'), 'utf8') === '别的助手改的'
         && !fs.existsSync(W('eval')) && fs.existsSync(path.join(tmp, 'backup', 'removed', 'eval', '丙站', 'shot.png'))
         && done.removed.length === 1 && done.restored.length === 1 && done.putBack.length === 1 && done.left.join() === 'old/c.md',
         JSON.stringify({ lefts: lefts.length, lefts2, done }));

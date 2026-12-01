@@ -1477,7 +1477,7 @@ function startFullDesktopInstall(state, { quiet = false } = {}) {
     const done = fullDesktopInstalled();
     Object.assign(fullInstall, done
       ? { state: 'done', detail: '' }
-      : { state: 'failed', detail: ok ? '装完了但没找到 xfce4-session' : '没装上：要么这台机器的 sudo 需要密码，要么下载失败。可以再点一次，或者让机器人帮你装。' });
+      : { state: 'failed', detail: ok ? '装完了但没找到 xfce4-session' : '没装上：要么这台机器的 sudo 需要密码，要么下载失败。可以再点一次，或者让助手帮你装。' });
     if (!quiet || !done) audit({ kind: 'desktop.install-full', ok: done }).catch(() => {});
     state.bus.emit({ type: 'settings.changed', section: 'machines' });
   });
@@ -1517,7 +1517,7 @@ route('PUT', /^\/api\/desktop\/screen$/, async (_req, _res, { body }) => {
   const raw = body?.screen;
   const choice = raw === 'all' || raw === 'primary' ? raw : Number(raw);
   if (choice !== 'all' && choice !== 'primary' && !(Number.isInteger(choice) && choice >= 1 && choice <= 16)) throw httpError(400, 'BAD_SCREEN', 'screen must be "primary", "all" or a screen number');
-  if (process.platform !== 'win32') throw httpError(409, 'SCREENS_UNSUPPORTED', '只有 Windows 电脑能选屏幕（Linux 上每个机器人的桌面本来就只有一块屏）');
+  if (process.platform !== 'win32') throw httpError(409, 'SCREENS_UNSUPPORTED', '只有 Windows 电脑能选屏幕（Linux 上每个助手的桌面本来就只有一块屏）');
   const { shareScreen } = await import('./localvnc.mjs');
   const r = await shareScreen(choice, { dataDir: P.dataDir, key: masterKey() });
   if (!r.ok) throw httpError(502, 'SCREEN_FAILED', r.error);
@@ -1907,7 +1907,7 @@ route('GET', /^\/api\/feishu\/apps$/, async (_req, _res, { state }) => ({ apps: 
 
 route('POST', /^\/api\/feishu\/apps$/, async (_req, _res, { body, state }) => {
   const target = await state.resolveFeishuBot(body?.bot);
-  if (!target) throw httpError(400, 'FEISHU_APP_BAD_BOT', '找不到这个机器人');
+  if (!target) throw httpError(400, 'FEISHU_APP_BAD_BOT', '找不到这个助手');
   const appId = String(body?.appId || '').trim();
   const appSecret = String(body?.appSecret || '').trim();
   if (!appId || !appSecret) throw httpError(400, 'FEISHU_APP_NEEDS_KEYS', '要填 App ID 和 App Secret');
@@ -2250,7 +2250,7 @@ route('GET', /^\/api\/mcp\/oauth\/callback$/, async (req, res, { state, query })
   state.bus.emit({ type: 'settings.changed', section: 'mcp' });
   const esc = (t) => String(t || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const title = out.ok ? `已连接「${esc(out.name)}」${out.machine ? `（${esc(out.machine)}）` : ''}` : '没有连上';
-  const text = out.ok ? '可以关掉这个页面，回到 Lamplit。机器人现在就能用它的工具了（默认每次先问你）。' : esc(out.message);
+  const text = out.ok ? '可以关掉这个页面，回到 Lamplit。助手现在就能用它的工具了（默认每次先问你）。' : esc(out.message);
   res.writeHead(out.ok ? 200 : 400, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
   res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="/icons/icon-32.png"><title>${title}</title><body style="font-family:system-ui,sans-serif;max-width:520px;margin:15vh auto;padding:0 20px;line-height:1.6;color:#222"><h2>${title}</h2><p>${text}</p></body>`);
 });
@@ -3005,9 +3005,9 @@ async function deepseekBalance(baseUrl, apiKey) {
 export function lowBalanceText(b, verdict = null) {
   if (!b) return '';
   const left = b.amount != null ? `¥${Number(b.amount).toFixed(2)}` : '';
-  if (!b.available) return `DeepSeek 账户不能用了${left ? `（余额 ${left}）` : ''}：充值之前机器人做不了事。`;
+  if (!b.available) return `DeepSeek 账户不能用了${left ? `（余额 ${left}）` : ''}：充值之前助手做不了事。`;
   if (verdict?.state === 'bad') return verdict.text;
-  if (b.amount != null && b.amount < 2) return `DeepSeek 余额只剩 ${left}，随时可能用完：用完后机器人会停在半路。`;
+  if (b.amount != null && b.amount < 2) return `DeepSeek 余额只剩 ${left}，随时可能用完：用完后助手会停在半路。`;
   return '';
 }
 
@@ -3054,7 +3054,7 @@ export function lowResourceText({ memFreeMB, memTotalMB, diskFreeGB = null, disk
   const parts = [];
   if (memLow && lowBefore) parts.push(`内存快用完了（剩 ${memFreeMB} MB）`);
   if (diskLow) parts.push(`磁盘快满了（剩 ${Number(diskFreeGB).toFixed(1)} GB）`);
-  return { text: parts.length ? `${parts.join('，')}：机器人会变慢甚至做到一半停下，关掉不用的程序或清一些文件。` : '', memLow };
+  return { text: parts.length ? `${parts.join('，')}：助手会变慢甚至做到一半停下，关掉不用的程序或清一些文件。` : '', memLow };
 }
 
 /** This machine's own reading, as the checkup makes it. Only a real DeepSeek account is asked. */
@@ -3096,7 +3096,7 @@ export function balanceVerdict(amount, perDay, basis = 'ledger', ledgerPerDay = 
   const gap = basis === 'balance' && ledgerPerDay > 0 && perDay > ledgerPerDay * 1.15 + 0.1
     ? `（Lamplit 自己记的是每天约 ${money(ledgerPerDay)}，多出来的是同一个账户上别的应用、别的密钥或评测花的）` : '';
   const pace = basis === 'balance' ? `按账户余额最近每天约 ${money(perDay)} 的下降${gap}` : `按最近每天约 ${money(perDay)} 的花费（不含评测）`;
-  if (days < 1) return { state: 'bad', text: `DeepSeek 余额 ${money(amount)}，${pace}，今天就可能用完：用完后机器人都会停下。` };
+  if (days < 1) return { state: 'bad', text: `DeepSeek 余额 ${money(amount)}，${pace}，今天就可能用完：用完后助手都会停下。` };
   if (days < 3) return { state: 'warn', text: `DeepSeek 余额 ${money(amount)}，${pace}，大约还能用 ${Math.floor(days)} 天。` };
   return { state: 'ok', text: `DeepSeek 余额 ${money(amount)}，${pace}，大约还能用 ${days >= 60 ? '两个月以上' : `${Math.floor(days)} 天`}。` };
 }
@@ -3148,12 +3148,12 @@ route('GET', /^\/api\/checkup$/, async (_req, _res, { state, query }) => {
   // On in the phone's settings but not connected yet (1.5.67: after an update): not "turn it on".
   const reconnecting = (state.phoneLink.off?.() || []).some((p) => p.listed);
   items.push(phones.length
-    ? checkupItem('phone', '手机', 'ok', `已连 ${phones.length} 部：${phones.map((p) => p.model || p.name).filter(Boolean).join('、')}，机器人可以操作它。`)
+    ? checkupItem('phone', '手机', 'ok', `已连 ${phones.length} 部：${phones.map((p) => p.model || p.name).filter(Boolean).join('、')}，助手可以操作它。`)
     : reconnecting
-      ? checkupItem('phone', '手机', 'info', '手机上「让机器人用这部手机」还开着，只是还没重新接上（Lamplit 刚更新或重启过）。在手机上打开一次 Lamplit 就好，开关不用动。')
+      ? checkupItem('phone', '手机', 'info', '手机上「让助手用这部手机」还开着，只是还没重新接上（Lamplit 刚更新或重启过）。在手机上打开一次 Lamplit 就好，开关不用动。')
     : pairedPhone
-      ? checkupItem('phone', '手机', 'info', '手机已经配对，能在手机上用 Lamplit；要让机器人帮你操作手机，在手机 App 的「设置 → 机器 → 手机」里打开「让机器人用这部手机」。')
-      : checkupItem('phone', '手机', 'info', '还没连手机（可选）：装上 Lamplit 手机 App，扫一下二维码，在外面也能用，机器人也能帮你操作手机。', { kind: 'settings', target: 'sec-pair', label: '连手机' }));
+      ? checkupItem('phone', '手机', 'info', '手机已经配对，能在手机上用 Lamplit；要让助手帮你操作手机，在手机 App 的「设置 → 机器 → 手机」里打开「让助手用这部手机」。')
+      : checkupItem('phone', '手机', 'info', '还没连手机（可选）：装上 Lamplit 手机 App，扫一下二维码，在外面也能用，助手也能帮你操作手机。', { kind: 'settings', target: 'sec-pair', label: '连手机' }));
   // The screen's password (Windows, 1.5.53).
   await refreshVncGuard().catch(() => {});
   const screenItem = vncCheckupItem();
@@ -3161,7 +3161,7 @@ route('GET', /^\/api\/checkup$/, async (_req, _res, { state, query }) => {
   // This machine: memory and processor.
   const load = machineLoad();
   items.push(load.busy
-    ? checkupItem('load', '这台机器', 'warn', load.why === 'memory' ? `内存快用完了（剩 ${load.memFreeMB} MB）：关掉一些程序，或少开几个浏览器。` : '处理器一直很忙：机器人会变慢。')
+    ? checkupItem('load', '这台机器', 'warn', load.why === 'memory' ? `内存快用完了（剩 ${load.memFreeMB} MB）：关掉一些程序，或少开几个浏览器。` : '处理器一直很忙：助手会变慢。')
     : checkupItem('load', '这台机器', 'ok', `内存还剩 ${(load.memFreeMB / 1024).toFixed(1)} GB，处理器不忙。`));
   // The bots' commands in an account of their own (1.5.32): without it a command
   // runs as the human and could read the key that lets a program decide for them.
@@ -3169,30 +3169,30 @@ route('GET', /^\/api\/checkup$/, async (_req, _res, { state, query }) => {
   if (sb.mode === 'windows') {
     // 1.5.63 (F11): on a desktop of their own, not the human's; when that desktop cannot be made, nothing runs.
     items.push(sb.state === 'on'
-      ? checkupItem('isolation', '命令隔离', 'ok', '机器人执行的命令用单独的账户 lamplit-runner 来跑，在它自己的隐藏桌面上：碰不到你的个人文件夹和 Lamplit 的密钥，也看不到你的窗口、剪贴板和键盘。')
+      ? checkupItem('isolation', '命令隔离', 'ok', '助手执行的命令用单独的账户 lamplit-runner 来跑，在它自己的隐藏桌面上：碰不到你的个人文件夹和 Lamplit 的密钥，也看不到你的窗口、剪贴板和键盘。')
       : sb.state === 'blocked'
-        ? checkupItem('isolation', '命令隔离', 'bad', `机器人的命令现在都不会运行：${sb.reason || '给机器人单独开的桌面建不起来'}。不会改用你的账户或你的桌面去跑。重启电脑通常就好了。`)
-        : checkupItem('isolation', '命令隔离', 'warn', '机器人跑命令时用的是你的账户。点一下，让它用一个单独的账户，更安全（要点一次管理员确认）。', { kind: 'runner', label: '设置单独账户' }));
+        ? checkupItem('isolation', '命令隔离', 'bad', `助手的命令现在都不会运行：${sb.reason || '给助手单独开的桌面建不起来'}。不会改用你的账户或你的桌面去跑。重启电脑通常就好了。`)
+        : checkupItem('isolation', '命令隔离', 'warn', '助手跑命令时用的是你的账户。点一下，让它用一个单独的账户，更安全（要点一次管理员确认）。', { kind: 'runner', label: '设置单独账户' }));
   } else if (sb.state === 'on') {
     // Linux with the sandbox working (1.5.33): said as it is, in green.
     // 1.5.61 (F8): strict mode gives each bot a /tmp of its own; no screen is reachable from inside.
     if (sb.mode === 'strict') {
-      items.push(checkupItem('isolation', '命令隔离', 'ok', '机器人执行的命令在沙箱里跑，看不到 Lamplit 自己的数据（密钥、配对凭据、保险箱），也看不到你的 /tmp、你的屏幕和登录会话。每个机器人有自己的 /tmp；图形程序只能开在它自己的屏幕上，这台机器没给机器人开屏幕时就打不开图形窗口。'));
+      items.push(checkupItem('isolation', '命令隔离', 'ok', '助手执行的命令在沙箱里跑，看不到 Lamplit 自己的数据（密钥、配对凭据、保险箱），也看不到你的 /tmp、你的屏幕和登录会话。每个助手有自己的 /tmp；图形程序只能开在它自己的屏幕上，这台机器没给助手开屏幕时就打不开图形窗口。'));
       // 1.5.63: no helper for a network of its own - the bots' commands share this machine's.
-      if (sb.net?.state === 'shared') items.push(checkupItem('sandbox-net', '沙箱网络', 'warn', `机器人的命令和这台机器共用网络${sb.net.reason ? `（${sb.net.reason}）` : ''}：它们连得到这台机器上只对本机开放的端口（比如数据库、开发服务器），也连得到你屏幕的 X 服务器。装上 passt（sudo apt install passt，或 sudo dnf install passt）再重启 Lamplit，沙箱就有自己的网络，上网照常。`));
-    } else items.push(checkupItem('isolation', '命令隔离', 'ok', '机器人执行的命令在沙箱里跑，看不到 Lamplit 自己的数据（密钥、配对凭据、保险箱）。'));
+      if (sb.net?.state === 'shared') items.push(checkupItem('sandbox-net', '沙箱网络', 'warn', `助手的命令和这台机器共用网络${sb.net.reason ? `（${sb.net.reason}）` : ''}：它们连得到这台机器上只对本机开放的端口（比如数据库、开发服务器），也连得到你屏幕的 X 服务器。装上 passt（sudo apt install passt，或 sudo dnf install passt）再重启 Lamplit，沙箱就有自己的网络，上网照常。`));
+    } else items.push(checkupItem('isolation', '命令隔离', 'ok', '助手执行的命令在沙箱里跑，看不到 Lamplit 自己的数据（密钥、配对凭据、保险箱）。'));
   } else if (sb.state === 'off') {
-    items.push(checkupItem('isolation', '命令隔离', 'warn', `沙箱没有生效${sb.reason ? `（${sb.reason}）` : ''}：机器人执行的命令看得到 Lamplit 自己的数据。`, { kind: 'settings', target: 'sec-bounds', label: '看看' }));
+    items.push(checkupItem('isolation', '命令隔离', 'warn', `沙箱没有生效${sb.reason ? `（${sb.reason}）` : ''}：助手执行的命令看得到 Lamplit 自己的数据。`, { kind: 'settings', target: 'sec-bounds', label: '看看' }));
   }
   // 1.5.60 (F6): a key file that is not encrypted although this computer's key covers it was not
   // written by Lamplit (something put it in the data folder): it is not used, and said here.
   const refusedBy = (reason) => [...refusedPlainFiles].filter(([, v]) => (v.reason || 'plain') === reason).map(([n]) => n).join('、');
   if (refusedBy('plain')) {
-    items.push(checkupItem('sealed-files', '密钥文件', 'bad', `数据文件夹里的 ${refusedBy('plain')} 没有加密，不是 Lamplit 写的（Lamplit 有了这台电脑的密钥以后，只会加密保存它们），所以没有用它。可能是有程序或机器人把它放进了数据文件夹。相关的设置如果不见了，重新设一次就会加密保存；那个文件还留在原处，可以交给懂行的人看看。`));
+    items.push(checkupItem('sealed-files', '密钥文件', 'bad', `数据文件夹里的 ${refusedBy('plain')} 没有加密，不是 Lamplit 写的（Lamplit 有了这台电脑的密钥以后，只会加密保存它们），所以没有用它。可能是有程序或助手把它放进了数据文件夹。相关的设置如果不见了，重新设一次就会加密保存；那个文件还留在原处，可以交给懂行的人看看。`));
   }
   // 1.5.61 (F9): a file that decides what Lamplit trusts, other than what Lamplit last wrote there.
   if (refusedBy('changed')) {
-    items.push(checkupItem('trusted-files', '关键文件', 'bad', `数据文件夹里的 ${refusedBy('changed')} 不是 Lamplit 最后一次写下的样子，可能是有程序或机器人放进去或改过，所以没有用它。相关的设置（模型和应用的钥匙、连接的应用、工作区）如果不见了，在设置里重新设一次就好；那个文件还留在原处，可以交给懂行的人看看。`));
+    items.push(checkupItem('trusted-files', '关键文件', 'bad', `数据文件夹里的 ${refusedBy('changed')} 不是 Lamplit 最后一次写下的样子，可能是有程序或助手放进去或改过，所以没有用它。相关的设置（模型和应用的钥匙、连接的应用、工作区）如果不见了，在设置里重新设一次就好；那个文件还留在原处，可以交给懂行的人看看。`));
   }
   // The other machines: answering, and how far.
   const machines = await Promise.all(state.peers.list().map(async ({ name }) => {
@@ -4482,7 +4482,7 @@ route('PUT', /^\/api\/workspace$/, async (_req, _res, { body, state }) => {
   const raw = String(body?.path ?? '').trim();
   const target = raw ? checkWorkspacePath(raw, { dataDir: P.dataDir }) : { ok: true, path: DEFAULT_WORKSPACE_DIR };
   if (!target.ok) throw httpError(400, 'BAD_WORKSPACE', target.error);
-  if (state.runtime.activeTurns().length) throw httpError(409, 'WORKSPACE_BUSY', '有机器人正在干活，等它做完再换工作区');
+  if (state.runtime.activeTurns().length) throw httpError(409, 'WORKSPACE_BUSY', '有助手正在干活，等它做完再换工作区');
   // It must exist (or be made) and take a file.
   try {
     fs.mkdirSync(target.path, { recursive: true });
@@ -4579,8 +4579,8 @@ route('POST', /^\/api\/desktop\/secure-vnc$/, async (req, _res, { body }) => {
 function vncCheckupItem() {
   if (process.platform !== 'win32' && !process.env.DESK_VNC_PORT) return null;
   const fix = { kind: 'vnc', label: '设好密码' };
-  if (vncGuard.state === 'secured') return checkupItem('vnc', '屏幕密码', 'ok', '这台电脑的屏幕有密码：只有经过 Lamplit 才能看和操作，机器人自己的命令连不上。');
-  if (vncGuard.state === 'open') return checkupItem('vnc', '屏幕密码', 'warn', '这台电脑的屏幕服务（TightVNC）没有密码：机器人在这台电脑上跑的命令能直接看到并操作桌面。点「设好密码」，Lamplit 给它设一个随机密码，以后看屏幕时由 Lamplit 替你输入。', fix);
+  if (vncGuard.state === 'secured') return checkupItem('vnc', '屏幕密码', 'ok', '这台电脑的屏幕有密码：只有经过 Lamplit 才能看和操作，助手自己的命令连不上。');
+  if (vncGuard.state === 'open') return checkupItem('vnc', '屏幕密码', 'warn', '这台电脑的屏幕服务（TightVNC）没有密码：助手在这台电脑上跑的命令能直接看到并操作桌面。点「设好密码」，Lamplit 给它设一个随机密码，以后看屏幕时由 Lamplit 替你输入。', fix);
   if (vncGuard.state === 'wrong') return checkupItem('vnc', '屏幕密码', 'warn', '屏幕服务的密码和 Lamplit 记的不一样，看屏幕可能会要你输密码。点「设好密码」重新设一次。', fix);
   if (vncGuard.state === 'failed') return checkupItem('vnc', '屏幕密码', 'warn', `没能给屏幕服务设密码${vncGuard.reason ? `（${vncGuard.reason}）` : ''}。点「设好密码」再试一次。`, fix);
   // 1.5.54: the human's own TightVNC password stays; a program in the screen's port is said, never signed in to.

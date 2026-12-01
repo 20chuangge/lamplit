@@ -272,7 +272,7 @@ const MESSAGES = {
  */
 export async function runWinUi(request, { timeoutMs = 20000, signal, spawnImpl = spawn, bots = uiRunnerFor } = {}) {
   if (process.platform !== 'win32' && !spawnImpl.fake) {
-    throw new Error('只有 Windows 机器能用这个工具；Linux 上每个机器人有自己的屏幕。');
+    throw new Error('只有 Windows 机器能用这个工具；Linux 上每个助手有自己的屏幕。');
   }
   const req = { ...request };
   if (!WINUI_ACTIONS.includes(req.action)) throw new Error(MESSAGES.BAD_ACTION(req));
@@ -338,7 +338,7 @@ function once(req, encoded, runner, { timeoutMs, signal, spawnImpl }) {
       }
       // lamplit-run.exe's own words (the bots' desktop): nothing ran there.
       const helper = /^LAMPLIT_RUNNER_(?:DESKTOP|START): (.*)$/m.exec(err);
-      if (runner && helper) { reject(Object.assign(new Error(`机器人自己的桌面现在用不了：${helper[1].trim().slice(0, 200)}`), { code: 'BOTS_DESKTOP' })); return; }
+      if (runner && helper) { reject(Object.assign(new Error(`助手自己的桌面现在用不了：${helper[1].trim().slice(0, 200)}`), { code: 'BOTS_DESKTOP' })); return; }
       const key = Object.keys(MESSAGES).find((k) => err.includes(k) || out.includes(k));
       reject(Object.assign(new Error(key ? MESSAGES[key](req) : `操作桌面程序失败：${(err || out).trim().split('\n')[0].slice(0, 300)}`), { code: key || 'FAILED' }));
     });

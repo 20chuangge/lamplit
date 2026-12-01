@@ -620,7 +620,7 @@ export async function columnChecks({ check, readText, browserMod, toolsMod, skip
     ['starter-tip', '找不到合适的就问助理'],
     ['day-sep', '11月23日周一 18:30'],
     ['routine-run', '<div class="routine-run-line">定时任务</div>'],
-    ['isolation-ask', '<b>给机器人一个单独的账户？</b>'],
+    ['isolation-ask', '<b>给助手一个单独的账户？</b>'],
     ['typing-row', '<span class="typing-label">正在处理…</span>'],
     ['g65-a-new-kind-of-line', '以后新加的一种行'],
   ];

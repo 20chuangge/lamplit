@@ -108,7 +108,7 @@ export async function reconnectChecks({ check, readText }) {
   const why2 = PL.makePhoneExec({ adbPath: () => '', link: link2 }).whyGone();
   check('PH67-7 on in the settings but not connected since an update: the bots hear "not connected yet since Lamplit was updated", that nobody turned it off, that opening Lamplit once fixes it, the words to pass on - and not to say 被关掉了',
     /not connected yet since Lamplit was updated/.test(why) && /nobody turned it off/.test(why) && /Opening Lamplit on the phone once/.test(why)
-    && why.includes('「Lamplit 刚更新或重启过，机器人还没重新接上手机。在手机上打开一次 Lamplit 就好，开关不用动。」') && why.includes('不要说「被关掉了」')
+    && why.includes('「Lamplit 刚更新或重启过，助手还没重新接上手机。在手机上打开一次 Lamplit 就好，开关不用动。」') && why.includes('不要说「被关掉了」')
     && /updated or restarted, or the system disconnected it/.test(why2) && !/is off on it|turn it on again/.test(why + why2), `${why}\n${why2}`);
 
   // A step answered by the app with the new code reaches the bot as it is.
@@ -127,13 +127,13 @@ export async function reconnectChecks({ check, readText }) {
   check('PH67-9 the app answers a step with PHONE_AGENT_RECONNECTING (on in the settings, not connected) and PHONE_AGENT_OFF only when it is off in the settings; its message gives the words and rules out 被关掉了',
     watch.includes('reply.put("code", listed ? "PHONE_AGENT_RECONNECTING" : "PHONE_AGENT_OFF");') && watch.includes('reply.put("message", agentOffMessage(listed, AgentKeeper.reconnectingAfterUpdate(this)));')
     && watch.includes('不要说「被关掉了」') && watch.includes('body.put("updated", AgentKeeper.reconnectingAfterUpdate(this));') && server.includes('updated: body?.updated === true'));
-  check('PH67-10 after an update the app notes it; on but not connected for 15 s: switched off and on once with WRITE_SECURE_SETTINGS, else a quiet notice 「Lamplit 更新好了，点一下让机器人重新接上手机」 that opens Lamplit; gone once connected',
+  check('PH67-10 after an update the app notes it; on but not connected for 15 s: switched off and on once with WRITE_SECURE_SETTINGS, else a quiet notice 「Lamplit 更新好了，点一下让助手重新接上手机」 that opens Lamplit; gone once connected',
     startup.includes('if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) AgentKeeper.noteUpdated(context);')
     && /if \(isOn\(c\)\) \{[\s\S]{0,200}reconnect\(c\);/.test(keeper) && keeper.includes('if (now - unboundSince < 15000L) return;') && keeper.includes('if (toggledFor != unboundSince && canTurnOn(c)) {')
-    && keeper.includes('"Lamplit 更新好了，点一下让机器人重新接上手机"') && keeper.includes('new Intent(c, MainActivity.class)') && keeper.includes('.setOnlyAlertOnce(true)')
+    && keeper.includes('"Lamplit 更新好了，点一下让助手重新接上手机"') && keeper.includes('new Intent(c, MainActivity.class)') && keeper.includes('.setOnlyAlertOnce(true)')
     && /if \(on\) \{\s*hideOffNotice\(c\);[\s\S]{0,120}hideReconnectNotice\(c\);/.test(keeper));
   check('PH67-11 the checkup says it the same way: still on, not connected yet, open Lamplit once - not "turn it on"',
-    server.includes("const reconnecting = (state.phoneLink.off?.() || []).some((p) => p.listed);") && server.includes('手机上「让机器人用这部手机」还开着，只是还没重新接上（Lamplit 刚更新或重启过）。在手机上打开一次 Lamplit 就好，开关不用动。'));
+    server.includes("const reconnecting = (state.phoneLink.off?.() || []).some((p) => p.listed);") && server.includes('手机上「让助手用这部手机」还开着，只是还没重新接上（Lamplit 刚更新或重启过）。在手机上打开一次 Lamplit 就好，开关不用动。'));
 }
 
 // --- 3. the PC's page: where the switch is ------------------------------------------------------------
@@ -141,8 +141,8 @@ export async function pcHintChecks({ check, readText }) {
   const page = await readText('../public/index.html');
   const js = await readText('../public/app/main/11-machines.js');
   const en = await readText('../public/i18n-en.js');
-  const hint = '「让机器人用这部手机」在手机上的 Lamplit 里打开：设置 → 机器 → 手机';
-  check('PH67-12 the PC\'s 设置 → 机器 → 手机 has one line saying where 「让机器人用这部手机」 is, shown only off the phone and once a phone is paired, in English too',
+  const hint = '「让助手用这部手机」在手机上的 Lamplit 里打开：设置 → 机器 → 手机';
+  check('PH67-12 the PC\'s 设置 → 机器 → 手机 has one line saying where 「让助手用这部手机」 is, shown only off the phone and once a phone is paired, in English too',
     page.includes(`<div class="row-note" id="phone-agent-hint" hidden>${hint}</div>`)
     && js.includes("if ($('phone-agent-hint')) $('phone-agent-hint').hidden = onPhone || !data.phonePaired;")
     && en.includes(`"${hint}": "Turn on \\"Let bots use this phone\\" in the Lamplit app on the phone: Settings → Machines → Phone"`));

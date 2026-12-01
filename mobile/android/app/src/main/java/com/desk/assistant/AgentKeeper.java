@@ -96,7 +96,7 @@ final class AgentKeeper {
                 String next = (list == null || list.isEmpty()) ? component(c) : list + ":" + component(c);
                 Settings.Secure.putString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, next);
                 Settings.Secure.putString(c.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, "1");
-                Log.i(TAG, "turned 让机器人用这部手机 back on");
+                Log.i(TAG, "turned 让助手用这部手机 back on");
                 hideOffNotice(c);
             } else {
                 showOffNotice(c);
@@ -163,7 +163,7 @@ final class AgentKeeper {
                     String back = without.length() == 0 ? mine : without + ":" + mine;
                     Settings.Secure.putString(app.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, back);
                     Settings.Secure.putString(app.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, "1");
-                    Log.i(TAG, "让机器人用这部手机 was on but not connected: switched it off and on to connect it");
+                    Log.i(TAG, "让助手用这部手机 was on but not connected: switched it off and on to connect it");
                 } catch (Exception err) {
                     Log.w(TAG, "could not reconnect it: " + err.getClass().getSimpleName());
                 }
@@ -177,7 +177,7 @@ final class AgentKeeper {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL_RECONNECT, "机器人重新接上手机", NotificationManager.IMPORTANCE_DEFAULT);
+            NotificationChannel ch = new NotificationChannel(CHANNEL_RECONNECT, "助手重新接上手机", NotificationManager.IMPORTANCE_DEFAULT);
             ch.setShowBadge(false);
             nm.createNotificationChannel(ch);
         }
@@ -189,8 +189,8 @@ final class AgentKeeper {
         PendingIntent pi = PendingIntent.getActivity(c, 4105, open, flags);
         Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? new Notification.Builder(c, CHANNEL_RECONNECT) : new Notification.Builder(c);
         b.setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle(justUpdated(c) ? "Lamplit 更新好了，点一下让机器人重新接上手机" : "点一下让机器人重新接上手机")
-                .setContentText("「让机器人用这部手机」还开着，只是系统还没把它接上。打开一次 Lamplit 就好。")
+                .setContentTitle(justUpdated(c) ? "Lamplit 更新好了，点一下让助手重新接上手机" : "点一下让助手重新接上手机")
+                .setContentText("「让助手用这部手机」还开着，只是系统还没把它接上。打开一次 Lamplit 就好。")
                 .setContentIntent(pi)
                 .setOnlyAlertOnce(true)
                 .setAutoCancel(true);
@@ -206,7 +206,7 @@ final class AgentKeeper {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL, "机器人用手机被关掉了", NotificationManager.IMPORTANCE_DEFAULT);
+            NotificationChannel ch = new NotificationChannel(CHANNEL, "助手用手机被关掉了", NotificationManager.IMPORTANCE_DEFAULT);
             ch.setShowBadge(false);
             nm.createNotificationChannel(ch);
         }
@@ -215,7 +215,7 @@ final class AgentKeeper {
         PendingIntent pi = PendingIntent.getActivity(c, 4103, open, flags);
         Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? new Notification.Builder(c, CHANNEL) : new Notification.Builder(c);
         b.setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("「让机器人用这部手机」被系统关掉了")
+                .setContentTitle("「让助手用这部手机」被系统关掉了")
                 .setContentText("Lamplit 更新或被清理后系统会关掉它。点这里重新打开。")
                 .setContentIntent(pi)
                 .setAutoCancel(true);

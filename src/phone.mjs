@@ -447,7 +447,7 @@ export function createPhone({ adb, exec = runAdb, workspaceDir, tmpDir = () => h
     if (!ready.length) {
       const odd = list[0];
       const gone = typeof exec.whyGone === 'function' ? exec.whyGone() : '';
-      throw fail(odd ? 'PHONE_NOT_READY' : 'PHONE_NOT_CONNECTED', odd ? stateHelp(odd) : gone ? `no phone answers right now.${gone}` : 'no phone can be used from here. Ask the human to turn on 「让机器人用这部手机」 in the Lamplit app on the phone (Settings → 机器 → 手机), or to plug it into this computer with USB debugging on.');
+      throw fail(odd ? 'PHONE_NOT_READY' : 'PHONE_NOT_CONNECTED', odd ? stateHelp(odd) : gone ? `no phone answers right now.${gone}` : 'no phone can be used from here. Ask the human to turn on 「让助手用这部手机」 in the Lamplit app on the phone (Settings → 机器 → 手机), or to plug it into this computer with USB debugging on.');
     }
     if (ready.length > 1 && !ready.some((d) => d.serial === lastSerial)) {
       throw fail('PHONE_WHICH', `more than one phone is connected (${ready.map((d) => d.model || d.serial).join(', ')}); say which with device`);

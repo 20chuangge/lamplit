@@ -137,8 +137,8 @@ public class PhoneAgentService extends AccessibilityService {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL, "机器人用手机", NotificationManager.IMPORTANCE_LOW);
-            ch.setDescription("机器人可以操作这部手机时，一直显示这条提示。");
+            NotificationChannel ch = new NotificationChannel(CHANNEL, "助手用手机", NotificationManager.IMPORTANCE_LOW);
+            ch.setDescription("助手可以操作这部手机时，一直显示这条提示。");
             ch.setShowBadge(false);
             nm.createNotificationChannel(ch);
         }
@@ -149,7 +149,7 @@ public class PhoneAgentService extends AccessibilityService {
         PendingIntent openIntent = PendingIntent.getActivity(this, 4203, open, flags);
         Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
         b.setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("机器人可以操作这部手机")
+                .setContentTitle("助手可以操作这部手机")
                 .setContentText("付款、发送、发布每次都会先问你。不用了就点「停止」。")
                 .setOngoing(true)
                 .setContentIntent(openIntent)

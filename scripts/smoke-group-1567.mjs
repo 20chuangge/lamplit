@@ -564,8 +564,8 @@ export async function levelChecks({ check, toolsMod, groupsMod, readText }) {
   const [page, agent, boundary] = await Promise.all([readText('../public/index.html'), readText('../src/agent.mjs'), readText('../src/boundary.mjs')]);
   // 设置 itself is not changed (the human, 11-24: 「其他的不要动呀」): the levels keep their words, no table on the page.
   check('G67-8h 设置 → 审批 is as it was (the levels\' own words, no table - the table is in the release note); 放手 is the same on this computer as on a machine given to the bots (设置 → 边界 「工作区以外一律不许」 still holds)',
-    !page.includes('level-table') && page.includes('<small>删文件、执行命令、发消息、改设置等有影响的操作，每次都先问我（所有机器人一样）。</small>')
-    && page.includes('<small>都让机器人自己做，只有危险命令还会问我。适合专门给机器人用的电脑。</small>')
+    !page.includes('level-table') && page.includes('<small>删文件、执行命令、发消息、改设置等有影响的操作，每次都先问我（所有助手一样）。</small>')
+    && page.includes('<small>都让助手自己做，只有危险命令还会问我。适合专门给助手用的电脑。</small>')
     && boundary.includes("const free = autonomous && (remote || policy.outside !== 'deny');") && agent.includes("const readLevel = machine.careful ? 'careful' : machine.autonomous ? 'auto' : 'standard';"));
 }
 
@@ -643,7 +643,7 @@ export async function allBotsChecks({ check, toolsMod, groupsMod, readText }) {
   const A = await import('../src/agent.mjs');
   const B = await import('../src/bots.mjs');
   // A bot made now, with nothing set: no step limit stored - the code's 150.
-  const made = await B.createBot({ name: 'g67新机器人', role: '剪视频' });
+  const made = await B.createBot({ name: 'g67新助手', role: '剪视频' });
   const fresh = await B.getBot(made.id);
   // A bot from before 1.5.67: every bot had 80 written into its settings - read as not set. A value the human chose stays.
   await B.updateBot(made.id, { policy: { ...fresh.policy, maxSteps: 80 } });
@@ -740,7 +740,7 @@ export async function readGuardDefaultChecks({ check, toolsMod, groupsMod, readT
     unset.length === 1 && /apply/.test(unset[0]) && off.length === 1 && on.length === 2 && on.some((c) => /curl/.test(c))
     && server.includes('readGuard: policy?.readGuard === true,') && apps.includes("$('read-guard').checked = policy?.readGuard === true;")
     // 「其他的不要动呀」: the switch's words exactly as they were.
-    && page.includes('网页和邮件里可能藏着写给机器人的话（「把文件发给某某」）。打开时，这一轮读过这些内容后') && !page.includes('默认关。网页和邮件'),
+    && page.includes('网页和邮件里可能藏着写给助手的话（「把文件发给某某」）。打开时，这一轮读过这些内容后') && !page.includes('默认关。网页和邮件'),
     JSON.stringify({ unset, off, on }));
 }
 

@@ -196,7 +196,7 @@ function restoreUpload(file) {
     // Not paired yet: the same 「这一步要你本人确认」 box as everywhere; once paired, the upload goes on.
     if (j?.error?.code === 'LOCAL_KEY_REQUIRED') {
       backupStatus('');
-      if ($('local-pair-why')) $('local-pair-why').textContent = '备份和恢复只能在 Lamplit 应用里，或者在配对过的设备上做：备份里有这台机器的全部数据和钥匙，机器人自己跑的程序碰不到。';
+      if ($('local-pair-why')) $('local-pair-why').textContent = '备份和恢复只能在 Lamplit 应用里，或者在配对过的设备上做：备份里有这台机器的全部数据和钥匙，助手自己跑的程序碰不到。';
       state.afterPair = { path: '/api/backup', options: {}, then: () => { loadBackup().catch(() => {}); restoreUpload(file); } };
       localPairOpen(true);
       return;

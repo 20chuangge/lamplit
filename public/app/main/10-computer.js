@@ -167,8 +167,8 @@ async function refreshScreen() {
       : setup.state === 'failed'
       ? `桌面没装全（${setup.detail}）：在这台机器上重新添加一次可以补上。`
       : known
-        ? `桌面和浏览器还在后台安装：${setup.detail || '准备中'}（已 ${mins} 分钟，通常 3–10 分钟）。装好后这里会自动显示机器人的屏幕，机器人已经可以先做别的事。`
-        : `桌面和浏览器还在后台安装：${setup.detail || '准备中'}（通常 3–10 分钟）。装好后这里会自动显示机器人的屏幕，机器人已经可以先做别的事。`;
+        ? `桌面和浏览器还在后台安装：${setup.detail || '准备中'}（已 ${mins} 分钟，通常 3–10 分钟）。装好后这里会自动显示助手的屏幕，助手已经可以先做别的事。`
+        : `桌面和浏览器还在后台安装：${setup.detail || '准备中'}（通常 3–10 分钟）。装好后这里会自动显示助手的屏幕，助手已经可以先做别的事。`;
     note.style.display = 'block';
     return;
   }
@@ -220,7 +220,7 @@ async function refreshScreen() {
       const body = await res.json().catch(() => ({}));
       img.style.display = 'none';
       note.textContent = body?.error?.code === 'SCREENSHOT_UNAVAILABLE' && /no DISPLAY/.test(body?.error?.message || '')
-        ? '这台机器本身没有桌面（服务器版），机器人的屏幕在它用浏览器或程序时才会打开。'
+        ? '这台机器本身没有桌面（服务器版），助手的屏幕在它用浏览器或程序时才会打开。'
         : (body?.error?.message || '这台机器没有可截的屏幕（无桌面会话）');
       note.style.display = 'block';
       return;

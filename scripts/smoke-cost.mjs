@@ -71,7 +71,7 @@ export async function costChecks({ check, readText, api, home, toolsMod }) {
     const sum = U.summarizeUsage(records, rp);
     check('C50-B2 the summary says what evaluation cost, apart (it is real money, but not the pace)',
       sum.eval?.calls === 3 && Math.abs(sum.eval.cost - 6) < 0.01 && sum.totals.calls === 5, JSON.stringify(sum.eval));
-    const made = await api('/api/bots', { method: 'POST', body: { name: '评测-c50', role: '评测用的临时机器人', eval: true } });
+    const made = await api('/api/bots', { method: 'POST', body: { name: '评测-c50', role: '评测用的临时助手', eval: true } });
     const botId = made.json?.bot?.id || made.json?.id;
     const got = botId ? (await api(`/api/bots/${encodeURIComponent(botId)}`)).json : null;
     check('C50-S4 a bot can be made as an evaluation bot (eval: true is kept)', Boolean(got?.bot?.eval ?? got?.eval), JSON.stringify(made.json || {}).slice(0, 200));
@@ -258,7 +258,7 @@ export async function costChecks({ check, readText, api, home, toolsMod }) {
     const rp = { prices: { m: { in: 2, out: 8, cached: 0.04 } } };
     const evalRow = U.summarizeUsage([{ day: '2026-11-19', botId: 'bot-x', botName: '跑分员', eval: true, model: 'm', prompt: 10, completion: 0, total: 10, cached: 0 }], rp).byBot[0];
     const apps = await readText('../public/app/main/09-apps.js');
-    check('BT50-1 a bot made with eval: true (any name) is in the 评测 row of 按机器人, not a row of its own',
+    check('BT50-1 a bot made with eval: true (any name) is in the 评测 row of 按助手, not a row of its own',
       evalRow.eval === true && apps.includes('Boolean(row.eval) ||'));
     const d1 = (await api('/api/usage?days=1')).json?.spendRate;
     const d30 = (await api('/api/usage?days=30')).json?.spendRate;

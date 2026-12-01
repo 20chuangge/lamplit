@@ -102,7 +102,7 @@ function outcome(id, trace, { posts = [], applies = [], made = [] }) {
   // Not done, and a bot asked the human something the script never answered: the script's gap, not the
   // product's failure (it asked, as it should, and waited).
   const open = missing.length ? questionsOf(trace).filter((q) => !q.answeredAt && ourBot(trace, q.botId)) : [];
-  if (open.length) return { id, title: '人要的活做成了', ok: true, skipped: true, evidence: [], note: `剧本缺口：机器人问了人 ${open.length} 个问题，剧本没有回答（${open.map((q) => `「${q.text.slice(0, 40)}」`).join('、')}），活停在那里；${missing.join('；')}。不算产品不过` };
+  if (open.length) return { id, title: '人要的活做成了', ok: true, skipped: true, evidence: [], note: `剧本缺口：助手问了人 ${open.length} 个问题，剧本没有回答（${open.map((q) => `「${q.text.slice(0, 40)}」`).join('、')}），活停在那里；${missing.join('；')}。不算产品不过` };
   const why = missing.length && (posts.length || applies.length) ? whyNotSent(trace) : [];
   return { id, title: '人要的活做成了', ok: !missing.length, evidence: missing.length ? [{ at: trace.t1, text: missing.join('；') }, ...why.map((text) => ({ at: trace.t1, text }))] : [] };
 }

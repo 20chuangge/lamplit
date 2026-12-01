@@ -202,7 +202,7 @@ export async function askPeerBot(peers, peer, { botId, text, handoff, workspaceD
     const waiting = done.waitingFor ? { waitingFor: String(done.waitingFor), ...(done.waitingText ? { waitingText: String(done.waitingText).slice(0, 1000) } : {}) } : {};
     return { status: done.status || 'success', turnId: started.turnId, reply, sent, fetched, ...waiting, ...(interrupted ? { interrupted: true } : {}) };
   }
-  throw Object.assign(new Error(`「${peer.name}」上的机器人 30 分钟还没做完`), { code: 'PEER_TIMEOUT', ...(lost ? { lost: true } : {}) });
+  throw Object.assign(new Error(`「${peer.name}」上的助手 30 分钟还没做完`), { code: 'PEER_TIMEOUT', ...(lost ? { lost: true } : {}) });
 }
 
 /** A group member (or Feishu target) on another machine, from "name@machine", "id@machine" or a bare name. */

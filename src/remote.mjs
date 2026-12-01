@@ -1074,7 +1074,7 @@ export function createProvisioner({ modelToShare = () => null, voiceToShare = ()
         job.message = job.warning;
       } else {
         job.state = 'done';
-        job.message = job.desktopPending ? '已就绪；机器人的桌面和浏览器在后台继续安装（约 3–8 分钟）。' : '已就绪。';
+        job.message = job.desktopPending ? '已就绪；助手的桌面和浏览器在后台继续安装（约 3–8 分钟）。' : '已就绪。';
       }
       // The Tailscale outcome is always said, and a failure makes it a warning.
       if (job.tailscale) {

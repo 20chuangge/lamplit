@@ -113,8 +113,8 @@ export async function collectBriefing({
 /** The routine instruction the daily briefing runs with. */
 export function briefingInstruction() {
   return `${BRIEFING_TAG} 调用 briefing_collect，拿到过去 24 小时所有机器上的情况，给我写一份早间简报：
-1. 先写需要我处理的：待审批、等我登录或接管、失败的任务（写清是哪台机器、哪个机器人、什么事）。
-2. 再写完成了什么：按机器、按机器人，一件事一句话；做出的页面和文件写出路径。
+1. 先写需要我处理的：待审批、等我登录或接管、失败的任务（写清是哪台机器、哪个助手、什么事）。
+2. 再写完成了什么：按机器、按助手，一件事一句话；做出的页面和文件写出路径。
 3. 最后一句写今天还会自动跑的定时任务。
 没有内容的部分直接省略；全都没有就只说一句「过去 24 小时没有新动静」。整体不超过 15 行，只写简报本身，不要解释你怎么查的。`;
 }

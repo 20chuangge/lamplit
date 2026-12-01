@@ -141,7 +141,7 @@ export async function albumAdbChecks({ check }) {
     const none = P.createPhone({ adb: 'adb', exec: async (_f, a) => (a[0] === 'devices' ? { stdout: 'List of devices attached\n\n' } : { stdout: '' }), workspaceDir: ws, tmpDir: hubTmpForTests });
     const gone = await none.act('save_to_album', { files }).then(() => null, (err) => err);
     check('ALB-2f no phone connected: a clear error (PHONE_NOT_CONNECTED) that says how to connect it, nothing pushed',
-      gone?.code === 'PHONE_NOT_CONNECTED' && /让机器人用这部手机|USB debugging/.test(gone.message), gone?.message);
+      gone?.code === 'PHONE_NOT_CONNECTED' && /让助手用这部手机|USB debugging/.test(gone.message), gone?.message);
   } finally {
     await fsp.rm(ws, { recursive: true, force: true });
   }

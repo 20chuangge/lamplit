@@ -100,6 +100,7 @@ import { collectBriefing, briefingInstruction } from './briefing.mjs';
 import { resolveRemoteMember, isRemoteMember, askPeerBot } from './crossmachine.mjs';
 import { moveBot, unpackBot, checkPack, moveSummary, MAX_PACK_BYTES } from './botmove.mjs';
 import { moveSeats } from './groups.mjs';
+import { searchChats, termsOf } from './chatsearch.mjs';
 import { createRoster, cleanBotId, safeAvatar } from './roster.mjs';
 import { createXAccount, X_DEVELOPER_URL } from './xpost.mjs';
 import { createMachineNotes, suggestNote, machinesPrompt } from './machinenotes.mjs';
@@ -1680,6 +1681,37 @@ export function namesFrom(lists) {
   return out;
 }
 const asList = (x, key) => (Array.isArray(x) ? x : Array.isArray(x?.[key]) ? x[key] : []);
+
+// --- searching what was said (1.5.84, chatsearch.mjs) -----------------------------------------------
+//   GET /api/search?q=        -> {hits:[{kind:'bot'|'group', id, name, ts, role, from, snippet, back}], more, terms}
+//   GET /api/peers/search?q=  -> the same from this machine and every other one: each hit carries `machine`
+//                                ('' here) and, on another machine, its id as "id@machine";
+//                                missing: machines that did not answer, old: machines that cannot search yet
+async function searchHere(q) {
+  return searchChats({ q, bots: await listBots(), groups: await groups.listGroups(), sessionFile, groupFile: groups.groupMessagesFile });
+}
+route('GET', /^\/api\/search$/, async (_req, _res, { query }) => searchHere(query.get('q')));
+route('GET', /^\/api\/peers\/search$/, async (req, _res, { state, query }) => {
+  const q = String(query.get('q') || '');
+  const here = await searchHere(q);
+  const out = { hits: here.hits.map((h) => ({ ...h, machine: '' })), more: here.more, terms: here.terms, missing: [], old: [] };
+  // Too little to look for, or a call another machine passed on: this machine only.
+  if (!termsOf(q).length || req.headers[VIA_HEADER]) return out;
+  await Promise.all(state.peers.list().map(async ({ name }) => {
+    const peer = state.peers.find(name);
+    try {
+      const got = await passOn(state, peer, 'GET', `/api/search?q=${encodeURIComponent(q)}`, { timeoutMs: 6000 });
+      for (const h of asList(got, 'hits')) out.hits.push({ ...h, id: `${h.id}@${name}`, machine: name });
+      if (got?.more) out.more = true;
+    } catch (err) {
+      // A machine on a version before this one answers "no such route": said apart from one that is off.
+      (err?.code === 'NOT_FOUND' || /404/.test(String(err?.message || '')) ? out.old : out.missing).push(name);
+    }
+  }));
+  out.hits.sort((a, b) => String(b.ts).localeCompare(String(a.ts)));
+  return out;
+});
+
 route('GET', /^\/api\/peers\/names$/, async (_req, _res, { state }) => {
   const now = Date.now();
   if (state.peerNames && now - state.peerNames.at < 5 * 60 * 1000) return state.peerNames.value;

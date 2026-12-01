@@ -1541,7 +1541,7 @@ function renderBots() {
   // Only this machine: the same list, 「群组」 then 「助手」 (never by the latest message).
   const grouped = rosterGrouped();
   const sideHead = list.parentElement?.querySelector('.side-head'); if (sideHead) sideHead.hidden = true;
-  if ($('roster-search-wrap') && !grouped) $('roster-search-wrap').hidden = true;
+  if ($('roster-search-wrap')) $('roster-search-wrap').hidden = false; // 1.5.84: on one machine too - it searches the chats
   renderRosterSidebar(list, { single: !grouped });
   renderRosterFilters(list); // 「N 件等你」 / 「N 个在做」 (1.5.59)
   filterHome();

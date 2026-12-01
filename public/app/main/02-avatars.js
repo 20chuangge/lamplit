@@ -260,6 +260,81 @@ function filterHome() {
   }
 }
 
+/* --- 1.5.84: the same box also finds what was said -------------------------------------------------
+   Under the names that match: the lines of every chat (here and on the other machines) that hold the
+   words, newest first. A click opens that chat far enough back and brings the line into view. */
+const saidSearch = { timer: null, seq: 0 };
+function saidBox(make) {
+  let box = $('said-hits');
+  if (!box && make && $('bot-list')) { box = el('div', 'said-hits'); box.id = 'said-hits'; $('bot-list').before(box); }
+  return box;
+}
+function searchSaid() {
+  const q = String($('home-search')?.value || $('roster-search')?.value || '').trim();
+  clearTimeout(saidSearch.timer);
+  saidSearch.seq += 1;
+  if (q.replace(/\s+/g, '').length < 2) { saidBox(false)?.remove(); return; }
+  const seq = saidSearch.seq;
+  saidSearch.timer = setTimeout(async () => {
+    let data;
+    try { data = await api(`/api/peers/search?q=${encodeURIComponent(q)}`); } catch { return; }
+    if (seq === saidSearch.seq) renderSaidHits(data || {});
+  }, 350);
+}
+function markSaid(text, terms) {
+  let html = escapeHtml(text);
+  for (const t of [...(terms || [])].sort((a, b) => b.length - a.length)) {
+    const safe = escapeHtml(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (safe) html = html.replace(new RegExp(`(${safe})(?![^<]*>)`, 'gi'), '<mark>$1</mark>');
+  }
+  return html;
+}
+function renderSaidHits(data) {
+  const box = saidBox(true);
+  if (!box) return;
+  const hits = data.hits || [];
+  box.textContent = '';
+  box.appendChild(el('div', 'said-head', hits.length ? `聊天记录里 ${hits.length} 处${data.more ? '（只列最近的）' : ''}` : '聊天记录里没有找到'));
+  for (const h of hits) {
+    const b = el('button', 'said-hit');
+    b.type = 'button';
+    const who = h.role === 'user' ? '你' : (h.kind === 'group' ? '' : '它');
+    b.appendChild(el('div', 'said-where', [h.name, h.machine, h.ts ? fmtWhen(h.ts) : ''].filter(Boolean).join(' · ')));
+    const line = el('div', 'said-line');
+    line.innerHTML = `${who ? `<span class="said-who">${who}：</span>` : ''}${markSaid(h.snippet, data.terms)}`;
+    b.appendChild(line);
+    b.addEventListener('click', () => { openSaidHit(h, data.terms || []).catch((err) => toast(`没能打开那条消息：${err.message}`, true)); });
+    box.appendChild(b);
+  }
+  if ((data.missing || []).length) box.appendChild(el('div', 'said-note', `「${data.missing.join('」「')}」现在连不上，没有搜到它上面的。`));
+  if ((data.old || []).length) box.appendChild(el('div', 'said-note', `「${data.old.join('」「')}」的版本还不能搜聊天记录，更新后就可以。`));
+}
+async function openSaidHit(h, terms) {
+  const key = `${h.kind === 'group' ? 'group' : 'bot'}:${h.id}`;
+  const tooFar = h.back + 10 > CHAT_LINES_CAP;
+  chatLines.set(key, Math.min(CHAT_LINES_CAP, Math.max(chatLimit(key), h.back + 10)));
+  if (h.kind === 'group') await openGroup(h.id); else await selectBot(h.id);
+  await loadMessages();
+  if (tooFar) { toast(`这条太早了，一次最多打开最近 ${CHAT_LINES_CAP} 行，往上还有。`); return; }
+  const flat = (s) => String(s || '').replace(/\s+/g, ' ').toLowerCase();
+  const core = flat(h.snippet.replace(/^…|…$/g, '')).slice(0, 24);
+  const find = () => {
+    const rows = [...messagesEl.querySelectorAll(':scope > .row')].reverse();
+    return rows.find((r) => core && flat(r.textContent).includes(core)) || rows.find((r) => terms.length && terms.every((t) => flat(r.textContent).includes(t))) || null;
+  };
+  const show = () => {
+    const row = find();
+    if (!row) return false;
+    row.scrollIntoView({ block: 'center' });
+    row.classList.add('said-found');
+    setTimeout(() => row.classList.remove('said-found'), 2600);
+    return true;
+  };
+  // Twice: the chat scrolls to its end by itself once pictures and cards have settled.
+  if (!show()) { toast('已经打开到那段对话附近。'); return; }
+  setTimeout(() => { if (currentChatKey() === key) show(); }, 450);
+}
+
 function previewText(bot) {
   return lastLine(bot) || (bot && bot.role) || '还没有消息';
 }

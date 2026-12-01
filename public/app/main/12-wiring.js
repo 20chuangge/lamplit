@@ -55,6 +55,7 @@ function wireChrome() {
   $('sidebar-close').addEventListener('click', closeSidebar);
   $('home-search')?.addEventListener('input', filterHome);
   $('roster-search')?.addEventListener('input', filterHome);
+  for (const id of ['home-search', 'roster-search']) $(id)?.addEventListener('input', searchSaid); // 1.5.84: what was said, too
   // 「它在外面怎么连」 (1.5.43): the Tailscale key appears with Tailscale.
   document.querySelectorAll('input[name="vnc-outside"]').forEach((r) => r.addEventListener('change', syncOutsideChoice));
   $('sidebar-scrim').addEventListener('click', closeSidebar);

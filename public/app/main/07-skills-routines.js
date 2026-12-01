@@ -935,12 +935,15 @@ function handoffDoneCard(item) {
   }
   if (out.status && !['success', 'done', 'ok'].includes(out.status)) wrap.appendChild(el('div', 'tiny muted', '它没做完，下面是它停下前说的。'));
   wrap.appendChild(el('div', 'tiny muted', '它的回复：'));
-  const text = el('div', 'handoff-reply', reply.length > 300 ? `${reply.slice(0, 300)}…` : reply);
+  // 1.5.84: its words as a chat shows them. They were plain text here - backticks and list dashes as typed -
+  // next to bubbles where the same marks are code and lists (the human, 12-01: 「为什么文字格式和气泡框都不一样」).
+  const text = el('div', 'handoff-reply bubble md'); // the chat's own styles for code, lists and tables
+  text.innerHTML = mdToHtml(reply.length > 300 ? `${reply.slice(0, 300)}…` : reply);
   wrap.appendChild(text);
   if (reply.length > 300) {
     const more = el('button', 'btn tiny', '看全文');
     more.type = 'button';
-    more.addEventListener('click', () => { text.textContent = reply; more.remove(); });
+    more.addEventListener('click', () => { text.innerHTML = mdToHtml(reply); more.remove(); });
     wrap.appendChild(more);
   }
   return wrap;

@@ -331,6 +331,7 @@ async function main() {
     await stage('1.5.82: a bot moves to another machine with its history, routines and files', async () => (await import('./smoke-fix-1582.mjs')).fix1582Checks({ check, readText, base, keyDir: keyDir || process.env.ASSIST_DATA_DIR }));
     await stage('1.5.82: a bot moves between two running machines', scenarioBotMove1582);
     await stage('1.5.83: no plain fallback, a moved bot keeps its seat, the machines page', async () => (await import('./smoke-fix-1583.mjs')).fix1583Checks({ check, readText }));
+    await stage('1.5.84: the search box also finds what was said', async () => (await import('./smoke-fix-1584.mjs')).fix1584Checks({ check, readText, base, keyDir: keyDir || process.env.ASSIST_DATA_DIR }));
     await stage('1.5.67: one rule for every bot - existing, new, on another machine', async () => (await import('./smoke-group-1567.mjs')).allBotsChecks({ check, toolsMod, groupsMod, readText }));
     await stage('1.5.67: bots are told which shell runs their commands; a bash command on Windows is caught before it runs', async () => (await import('./smoke-group-1567.mjs')).shellChecks({ check, toolsMod, groupsMod }));
     await stage('1.5.67: the read guard is off unless the human turns it on', async () => (await import('./smoke-group-1567.mjs')).readGuardDefaultChecks({ check, toolsMod, groupsMod, readText }));

@@ -1297,7 +1297,7 @@ function renderRosterSidebar(list, { single = false } = {}) {
   const all = machines.flatMap((m) => [...m.groups, ...m.bots]);
   $('bot-count').textContent = String(all.length);
   const wrap = $('roster-search-wrap');
-  if (wrap) wrap.hidden = all.length <= SEARCH_FROM;
+  if (wrap) wrap.hidden = false; // 1.5.84: it also finds what was said, so it is there with one bot too (before: from SEARCH_FROM chats on)
   const folded = collapsedMachines();
   // 群组: the groups of every machine, together.
   const groups = machines.flatMap((m) => m.groups);

@@ -472,10 +472,10 @@ async function avatarFilesByBot() {
  */
 export const SEED_GRANTS = {
   chief: {
-    version: 6,
+    version: 7,
     tools: [
       'machine_list', 'machine_switch',
-      'bot_create', 'bot_update', 'bot_delete',
+      'bot_create', 'bot_update', 'bot_delete', 'bot_move',
       'group_create', 'group_update', 'group_delete', 'group_list', 'group_post',
       'settings_get', 'settings_update', 'ui_get', 'ui_set',
       'shell', 'fs_delete', 'browser_open',

@@ -36,7 +36,7 @@ export function toolsForText(text) {
 
 /** Tools a bot may ask the human for. Reshaping the team or the product stays with the primary bot. */
 const NOT_REQUESTABLE = new Set([
-  'bot_create', 'bot_update', 'bot_delete',
+  'bot_create', 'bot_update', 'bot_delete', 'bot_move',
   'group_create', 'group_update', 'group_delete',
   'settings_update', 'ui_set', 'machine_switch',
   'tool_request', 'task_finish', 'mcp_find_tools', 'mcp_call',

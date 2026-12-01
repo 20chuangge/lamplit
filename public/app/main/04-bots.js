@@ -13,7 +13,7 @@ const ABILITIES = [
   { id: 'phone', label: '操作手机', note: '连在这台电脑上的安卓手机：看屏幕、点、输入、打开 App', tools: ['phone'] },
   { id: 'memory', label: '记忆和技能', note: '记住你的习惯、保存做法', tools: ['memory_write', 'memory_read', 'skill_list', 'skill_read', 'skill_save'] },
   { id: 'routines', label: '定时任务', note: '', tools: ['routine_create', 'routine_list', 'routine_run'] },
-  { id: 'team', label: '建机器人和群、派活', note: '', tools: ['bot_list', 'bot_message', 'bot_create', 'bot_update', 'bot_delete', 'group_create', 'group_post', 'group_list', 'group_update', 'group_delete'] },
+  { id: 'team', label: '建机器人和群、派活', note: '', tools: ['bot_list', 'bot_message', 'bot_create', 'bot_update', 'bot_delete', 'bot_move', 'group_create', 'group_post', 'group_list', 'group_update', 'group_delete'] },
   { id: 'settings', label: '改设置', note: '模型、主题等', tools: ['settings_get', 'settings_update', 'ui_get', 'ui_set'] },
   { id: 'machines', label: '切换机器', note: '把任务交给另一台机器', tools: ['machine_list', 'machine_switch'] },
   { id: 'codecli', label: '交给编程助手（Claude Code / Codex / Cursor / Qoder）', note: '用你的订阅额度写代码，每次都先问你', tools: ['cli_agent_run'] },
@@ -192,6 +192,7 @@ function openBotEdit(botId, options = {}) {
   $('botedit-delete-note').textContent = bot.primary
     ? '主助理不能删：先把另一个助手设为主助理，再删这个。'
     : '删除会一并删掉它的记忆和对话记录，无法恢复。';
+  fillMoveTargets(bot, remote);
 
   $('botedit-sheet').classList.add('open');
   $('botedit-sheet').setAttribute('aria-hidden', 'false');
@@ -294,6 +295,57 @@ async function saveBotEdit() {
   } catch (err) {
     if (err.status === 401) return;
     setBotEditNote(`保存失败：${err.message}`);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+/**
+ * 「搬到另一台机器」 (1.5.82): which machines it can go to. Not for the main assistant (every machine keeps
+ * one) and not for a bot that is shown from another machine (it is moved in that machine's own settings).
+ */
+async function fillMoveTargets(bot, remote) {
+  const row = $('botedit-move-row');
+  if (!row) return;
+  row.hidden = true;
+  if (bot.primary || remote) return;
+  let machines = [];
+  try { machines = ((await api('/api/peers/roster?quick=1')).machines || []).map((m) => m.machine).filter(Boolean); } catch { /* no other machine can be asked */ }
+  if (state.botEditingId !== bot.id || !machines.length) return;
+  const sel = $('botedit-move-to');
+  sel.textContent = '';
+  for (const name of machines) { const o = document.createElement('option'); o.value = name; o.textContent = name; sel.appendChild(o); }
+  row.hidden = false;
+}
+
+async function moveBotFlow() {
+  const bot = botById(state.botEditingId);
+  const machine = $('botedit-move-to').value;
+  if (!bot || bot.primary || isRemoteId(bot.id) || !machine) return;
+  const ok = await askConfirm({
+    title: `把「${bot.name}」搬到「${machine}」？`,
+    text: '它的设置、记忆、全部聊天记录、定时任务和它做出来的文件一起过去；这台机器上的收进归档，它的定时任务改在那边跑。带不过去的：浏览器里的登录状态、模型密钥、这台机器上装的软件。',
+    confirmLabel: '搬过去',
+  });
+  if (!ok) return;
+  const button = $('botedit-move');
+  button.disabled = true;
+  setBotEditNote('正在搬，文件多的话要等一会儿…');
+  try {
+    const r = await api(`/api/bots/${encodeURIComponent(bot.id)}/move`, { method: 'POST', body: { machine } });
+    closeBotEdit();
+    refreshPendingApprovals();
+    state.bots = await api('/api/bots');
+    await loadGroups();
+    renderBots();
+    if (state.botId === bot.id) {
+      const next = state.bots.find((b) => b.primary) || state.bots[0];
+      if (next) selectBot(next.id);
+    }
+    toast(r.summary || `「${bot.name}」已经搬到「${machine}」。`);
+    loadRoster({ fresh: true }); // it is on the other machine's list from now on
+  } catch (err) {
+    setBotEditNote(`没有搬：${err.message}`);
   } finally {
     button.disabled = false;
   }

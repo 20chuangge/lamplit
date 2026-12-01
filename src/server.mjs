@@ -34,6 +34,7 @@ import {
   readAudit,
   readJsonl,
   readJsonSync,
+  readJson,
   writeJsonAtomic,
   writeJsonSyncAtomic,
   appendJsonl,
@@ -97,6 +98,7 @@ import { createPhoneLink, makePhoneExec } from './phonelink.mjs';
 import { createPages, PAGE_HEADERS } from './pages.mjs';
 import { collectBriefing, briefingInstruction } from './briefing.mjs';
 import { resolveRemoteMember, isRemoteMember, askPeerBot } from './crossmachine.mjs';
+import { moveBot, unpackBot, checkPack, moveSummary, MAX_PACK_BYTES } from './botmove.mjs';
 import { createRoster, cleanBotId, safeAvatar } from './roster.mjs';
 import { createXAccount, X_DEVELOPER_URL } from './xpost.mjs';
 import { createMachineNotes, suggestNote, machinesPrompt } from './machinenotes.mjs';
@@ -498,6 +500,7 @@ export async function createAssistant({ port = DEFAULT_PORT, host = HOST } = {})
     return { ...result, cleared: { turns: turns.length, approvals: cards.length, routinesOff } };
   };
   const botsApi = { listBots, getBot, createBot, updateBot, deleteBot: removeBot };
+  botsApi.moveBot = (id, machine) => moveBotFrom(refs.state, id, machine); // 1.5.82: the bot_move tool and the route are one function
   const runtime = new AgentRuntime({
     config,
     registry,
@@ -3515,6 +3518,63 @@ route('DELETE', /^\/api\/bots\/(?<id>[^/]+)$/, async (_req, _res, { params, quer
   const result = await state.runtime.bots.deleteBot(params.id, state.config, { forget: query.get('forget') === '1' });
   state.bus.emit({ type: 'roster.changed', scope: 'bots', action: 'delete', botId: params.id });
   return result;
+});
+
+// --- a bot moves to another of the human's machines (1.5.82, botmove.mjs) ----------
+//   POST /api/bots/:id/move {machine} -> {machine, bot, messages, routines, files, skipped, notCarried, summary}
+//   POST /api/bots/arrive {pack} | {check:true, pack:{v, bot:{id, name}}} -> {bot, routines, messages, memoryFiles}
+// The first is asked on the machine the bot is on; the second is what that machine asks the other one.
+/** The paths a bot made in the workspace that are still there (own-files.json keeps two weeks). */
+async function ownPathsOf(botId) {
+  const all = await readJson(path.join(P.dataDir, 'own-files.json'), {}).catch(() => ({}));
+  return Object.keys((all && all[botId]) || {});
+}
+async function moveBotFrom(state, id, machine) {
+  const name = String(machine || '').trim();
+  if (!name) throw httpError(400, 'MACHINE_REQUIRED', '搬到哪台机器？');
+  const peer = exactPeer(state, name);
+  if (!peer) throw httpError(404, 'PEER_NOT_FOUND', `没有「${name}」这台机器（在 设置 → 机器 里能看到的才能搬过去）`);
+  let result;
+  try {
+    result = await moveBot(id, peer, {
+      getBot,
+      primaryBotId: state.config.primaryBotId,
+      activeTurns: () => state.runtime.activeTurns(),
+      routines: state.routines,
+      removeBot: (botId) => state.runtime.bots.deleteBot(botId, state.config),
+      peers: state.peers,
+      workspaceDir: state.workspaceDir,
+      ownPaths: ownPathsOf,
+      selfName: selfMachineName(),
+      call: (method, p, opts = {}) => passOn(state, peer, method, p, opts),
+    });
+  } catch (err) {
+    if (err.code === 'BOT_EXISTS' || err.code === 'BOT_NAME_TAKEN') throw httpError(409, 'BOT_EXISTS_THERE', `「${peer.name}」上已经有一个同名的助手，没有搬。先在那台机器上把它改名或删掉，再搬`);
+    if (err.status && err.status < 500 && err.code !== 'PEER_ERROR') throw err;
+    throw peerFailure(err, peer);
+  }
+  state.bus.emit({ type: 'roster.changed', scope: 'bots', action: 'delete', botId: id });
+  await audit({ kind: 'bot.move', botId: id, machine: peer.name, messages: result.messages, routines: result.routines, files: result.files });
+  return { ...result, summary: moveSummary(result) };
+}
+route('POST', /^\/api\/bots\/arrive$/, async (_req, _res, { body, state }) => {
+  if (body?.check === true) {
+    const id = String(body?.pack?.bot?.id || '');
+    const name = String(body?.pack?.bot?.name || '').trim().toLowerCase();
+    const bots = await listBots();
+    if (bots.some((b) => b.id === id)) throw httpError(409, 'BOT_EXISTS', `a bot with id "${id}" already exists`);
+    if (bots.some((b) => String(b.name || '').trim().toLowerCase() === name)) throw httpError(409, 'BOT_NAME_TAKEN', 'a bot of that name already exists');
+    return { ok: true };
+  }
+  checkPack(body?.pack);
+  const out = await unpackBot(body.pack, { createBot, deleteBot: (id) => deleteBot(id, state.config), saveAvatar: saveAvatarImage, routines: state.routines });
+  state.bus.emit({ type: 'roster.changed', scope: 'bots', action: 'create', botId: out.bot.id });
+  await audit({ kind: 'bot.arrive', botId: out.bot.id, messages: out.messages, routines: out.routines });
+  return { bot: publicBot(out.bot), routines: out.routines, messages: out.messages, memoryFiles: out.memoryFiles };
+}, { maxBody: MAX_PACK_BYTES + 16 * 1024 * 1024 });
+route('POST', /^\/api\/bots\/(?<id>[^/]+)\/move$/, async (req, _res, { params, body, state }) => {
+  if (req.headers[VIA_HEADER]) throw httpError(403, 'NOT_PASSED_ON', '别的机器转来的请求不会再转给第三台机器');
+  return moveBotFrom(state, params.id, body?.machine);
 });
 
 route('POST', /^\/api\/bots\/(?<id>[^/]+)\/primary$/, async (_req, _res, { params, state }) => {

@@ -2683,7 +2683,7 @@ export class AgentRuntime {
           // Roster edits made by a tool are invisible to every other window
           // (and to the sidebar of the very window that ran it), so announce
           // them. The UI re-reads /api/bots instead of guessing the diff.
-          if (/^(bot_create|bot_update|bot_delete|group_create|group_update|group_delete)$/.test(call.name)) {
+          if (/^(bot_create|bot_update|bot_delete|bot_move|group_create|group_update|group_delete)$/.test(call.name)) {
             this.bus.emit({
               type: 'roster.changed',
               scope: call.name.startsWith('group') ? 'groups' : 'bots',

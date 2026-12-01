@@ -120,9 +120,9 @@ const writeResolved = (r, ctx, content, append = false) => (r.named ? writeInsid
 // Tools that change the computer or the team. Handing one of them to a bot
 // goes past tool_request (which always asks), so it asks too (SEC-05).
 const SENSITIVE_GRANTS = new Set(['shell', 'fs_delete', 'desktop_ui', 'browser_eval', 'browser_fill_secret',
-  'bot_create', 'bot_update', 'bot_delete', 'settings_update', 'file_send', 'cli_agent_run', 'mcp_call']);
+  'bot_create', 'bot_update', 'bot_delete', 'bot_move', 'settings_update', 'file_send', 'cli_agent_run', 'mcp_call']);
 const GRANT_LABELS = { shell: '命令行', fs_delete: '删除文件', desktop_ui: '操作桌面', browser_eval: '在网页里运行脚本',
-  browser_fill_secret: '填写保险箱里的密码', bot_create: '新建机器人', bot_update: '修改机器人', bot_delete: '删除机器人',
+  browser_fill_secret: '填写保险箱里的密码', bot_create: '新建机器人', bot_update: '修改机器人', bot_delete: '删除机器人', bot_move: '把机器人搬到另一台机器',
   settings_update: '修改设置', file_send: '发送文件', cli_agent_run: '编程助手', mcp_call: '连接应用' };
 const grantLabel = (names) => names.map((n) => GRANT_LABELS[n] || n).join('、');
 
@@ -2447,6 +2447,37 @@ export function createRegistry(deps) {
         name: target.name,
         groupsRepaired: result.groupsRepaired || [],
       };
+    },
+  });
+
+  // 1.5.82: asked to move two bots to a server, the main assistant had no such thing: it made new bots of
+  // the same name there and had the old ones write a hand-over file. No history, no routines, nothing put away.
+  add({
+    name: 'bot_move',
+    description:
+      'Move a teammate bot to another of the human\'s machines: its settings, memory, whole chat history, routines and the files it made go along, and it is put away on this machine (its routines here are removed, so nothing runs twice). Use this whenever the human asks to move / migrate / 迁移 / 搬 a bot to another machine - never rebuild a bot there by hand (bot_create on the other machine plus a hand-over file loses its history and routines). Not carried: browser logins, model keys, installed programs - say so in your answer. The primary bot and a bot in the middle of a task cannot be moved. HIGH risk: asks the human once.',
+    risk: RISK.HIGH,
+    parameters: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Id of the bot on this machine to move.' },
+        machine: { type: 'string', description: 'Name of the machine to move it to, as machine_list gives it.' },
+      },
+      required: ['id', 'machine'],
+      additionalProperties: false,
+    },
+    async run(args, ctx) {
+      if (typeof ctx.bots?.moveBot !== 'function') throw toolError('BOTS_API_UNAVAILABLE', 'this runtime cannot move bots');
+      const id = String(args?.id ?? '').trim();
+      const machine = String(args?.machine ?? '').trim();
+      if (!id || !machine) throw toolError('BOT_INVALID', 'id and machine are required');
+      if (id === ctx.bot?.id) throw toolError('BOT_SELF_MOVE', 'a bot cannot move itself; the human does that in its settings');
+      try {
+        const r = await ctx.bots.moveBot(id, machine);
+        return { moved: true, id: r.bot.id, name: r.bot.name, machine: r.machine, messages: r.messages, routines: r.routines, files: r.files, skipped: r.skipped, notCarried: r.notCarried, summary: r.summary };
+      } catch (err) {
+        throw toolError(err.code || 'BOT_MOVE_FAILED', err.message || 'the bot was not moved');
+      }
     },
   });
 

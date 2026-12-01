@@ -3155,6 +3155,9 @@
   .be-danger { margin-top: var(--s6); padding-top: var(--s4); border-top: 1px solid var(--border-soft); }
   .be-delete { padding: 0; border: 0; background: none; color: var(--danger); font: inherit; font-size: var(--t-sm); font-weight: 550; cursor: pointer; }
   .be-delete:hover { text-decoration: underline; }
+  .be-move { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-bottom: var(--s4); }
+  .be-move select { flex: 1 1 10rem; min-width: 0; }
+  .be-move .be-hint { flex-basis: 100%; }
   .be-delete:disabled { color: var(--dim); cursor: default; text-decoration: none; }
   .be-foot { flex: none; padding: 12px var(--s5) calc(12px + var(--safe-b)); border-top: 1px solid var(--border-soft); background: var(--panel-2); }
   .ability-list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 4px 0 10px; }

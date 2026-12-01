@@ -521,6 +521,7 @@ function wireChrome() {
   $('botedit-scrim').addEventListener('click', closeBotEdit);
   $('botedit-save').addEventListener('click', saveBotEdit);
   $('botedit-delete').addEventListener('click', deleteBotFlow);
+  $('botedit-move').addEventListener('click', moveBotFlow);
   $('botedit-avatar').addEventListener('click', () => {
     const id = state.botEditingId;
     closeBotEdit();

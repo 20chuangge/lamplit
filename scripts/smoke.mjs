@@ -328,6 +328,8 @@ async function main() {
     await stage('1.5.79: the right screen to take over, a search on the phone, one question from a waiting board, a missed answer is not off, further back in a chat', async () => (await import('./smoke-fix-1579.mjs')).fix1579Checks({ check, readText }));
     await stage('1.5.80: a machine the relay reaches closes its own port to the internet', async () => (await import('./smoke-fix-1580.mjs')).fix1580Checks({ check, readText }));
     await stage('1.5.81: a broken direct channel does not take the process down', async () => (await import('./smoke-fix-1581.mjs')).fix1581Checks({ check, readText }));
+    await stage('1.5.82: a bot moves to another machine with its history, routines and files', async () => (await import('./smoke-fix-1582.mjs')).fix1582Checks({ check, readText, base, keyDir: keyDir || process.env.ASSIST_DATA_DIR }));
+    await stage('1.5.82: a bot moves between two running machines', scenarioBotMove1582);
     await stage('1.5.67: one rule for every bot - existing, new, on another machine', async () => (await import('./smoke-group-1567.mjs')).allBotsChecks({ check, toolsMod, groupsMod, readText }));
     await stage('1.5.67: bots are told which shell runs their commands; a bash command on Windows is caught before it runs', async () => (await import('./smoke-group-1567.mjs')).shellChecks({ check, toolsMod, groupsMod }));
     await stage('1.5.67: the read guard is off unless the human turns it on', async () => (await import('./smoke-group-1567.mjs')).readGuardDefaultChecks({ check, toolsMod, groupsMod, readText }));
@@ -3690,7 +3692,7 @@ async function scenarioCliAgents({ toolsMod, home }) {
     const botsSrc = await readText('../src/bots.mjs');
     const pageSrc = await readText('../public/index.html');
     check('L approval: every call asks, after levels, rules and the trust switch (a deny still denies)', agentSrc.includes("if (name === 'cli_agent_run' && verdict.decision === DECISION.AUTO) {") && agentSrc.indexOf("name === 'cli_agent_run'") > agentSrc.indexOf('const fence = checkBoundary('));
-    check('L grants and settings: main assistant has it by default, each bot has a switch, settings show installed / logged in', botsSrc.includes("'cli_agent_run',") && botsSrc.includes('version: 6,') && pageSrc.includes("{ id: 'codecli', label: '交给编程助手（Claude Code / Codex / Cursor / Qoder）'") && pageSrc.includes('id="cliagents-list"'));
+    check('L grants and settings: main assistant has it by default, each bot has a switch, settings show installed / logged in', botsSrc.includes("'cli_agent_run',") && botsSrc.includes('version: 7,') && pageSrc.includes("{ id: 'codecli', label: '交给编程助手（Claude Code / Codex / Cursor / Qoder）'") && pageSrc.includes('id="cliagents-list"'));
     const listed = await api('/api/cliagents');
     check('L api: GET /api/cliagents answers with all four tools', listed.status === 200 && Array.isArray(listed.json?.agents) && listed.json.agents.map((a) => a.id).join(',') === 'claude,codex,cursor,qoder');
 
@@ -10855,6 +10857,82 @@ async function scenarioInbox1541() {
     check('INB-11 answering through the inbox is one of the things only the human may do (1.5.53: reading the inbox too - every route is the human\'s but auth.mjs OPEN_ROUTES)', auth.isAuthorityRequest('POST', '/api/inbox/x/ap_1') && auth.isAuthorityRequest('GET', '/api/inbox'));
   } finally {
     await api('/api/peers', { method: 'PUT', body: { peers: [] } }).catch(() => {});
+    if (other?.child) await stopProcess(other.child);
+    await fsp.rm(otherHome, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/**
+ * 1.5.82: a bot moves from this machine to a second running one, through the real routes on both.
+ */
+async function scenarioBotMove1582() {
+  const otherHome = await fsp.mkdtemp(path.join(os.tmpdir(), 'assist-smoke-move-'));
+  await seedHome(otherHome);
+  let other = null;
+  const peerName = '远处的服务器';
+  const id = 'mv82-real';
+  const { P } = await import('../src/store.mjs');
+  try {
+    other = await startServerChild(otherHome, { ASSIST_DATA_DIR: path.join(otherHome, 'data'), ASSIST_WORKSPACE_DIR: path.join(otherHome, 'workspace') });
+    const B = other.url;
+    const bKey = fsSync.readFileSync(path.join(otherHome, 'data', 'local-key'), 'utf8').trim();
+    const bToken = JSON.parse(fsSync.readFileSync(path.join(otherHome, 'data', 'security.json'), 'utf8')).token;
+    const aToken = JSON.parse(fsSync.readFileSync(path.join(process.env.ASSIST_DATA_DIR, 'security.json'), 'utf8')).token;
+    const bApi = async (p, { method = 'GET', body } = {}) => {
+      const res = await rawFetch(`${B}${p}`, { method, headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), 'x-lamplit-local': bKey }, body: body !== undefined ? JSON.stringify(body) : undefined });
+      const text = await res.text();
+      let json = null;
+      try { json = JSON.parse(text); } catch { /* not json */ }
+      return { status: res.status, json, text };
+    };
+    await api('/api/peers', { method: 'PUT', body: { peers: [{ name: peerName, url: B, token: bToken }] } });
+    await bApi('/api/peers', { method: 'PUT', body: { peers: [{ name: '这台', url: base, token: aToken }] } });
+
+    // A bot here with a memory, a history, a routine that is on, one that is off, and a file its memory names.
+    await api(`/api/bots/${id}`, { method: 'DELETE' }).catch(() => {});
+    const made = await api('/api/bots', { method: 'POST', body: { id, name: '搬家丁', role: '管账号', persona: '只出草稿' } });
+    const history = [{ ts: '2026-12-01T00:00:00.000Z', kind: 'user', text: '记一下基线' }, { ts: '2026-12-01T00:00:02.000Z', kind: 'assistant', text: '记在 mv82real/base.md 了' }].map((r) => JSON.stringify(r)).join('\n') + '\n';
+    await fsp.mkdir(path.join(P.memoryDir, id), { recursive: true });
+    await fsp.writeFile(path.join(P.memoryDir, id, 'MEMORY.md'), '基线在 mv82real/base.md\n');
+    await fsp.writeFile(path.join(P.sessionsDir, `${id}.jsonl`), history);
+    await fsp.mkdir(path.join(P.workspaceDir, 'mv82real'), { recursive: true });
+    await fsp.writeFile(path.join(P.workspaceDir, 'mv82real', 'base.md'), '粉丝 12\n');
+    const r1 = await api('/api/routines', { method: 'POST', body: { botId: id, name: '发帖草稿', instruction: '出一份草稿', schedule: '30 8 * * *' } });
+    const r2 = await api('/api/routines', { method: 'POST', body: { botId: id, name: '周快照', instruction: '记一次数据', schedule: '0 10 * * 1' } });
+    const r2id = r2.json?.routine?.id || r2.json?.id;
+    await api(`/api/routines/${r2id}`, { method: 'PATCH', body: { enabled: false } });
+    const listOf = (res) => (Array.isArray(res.json) ? res.json : res.json?.routines || res.json?.bots || res.json?.messages || []);
+
+    const moved = await api(`/api/bots/${id}/move`, { method: 'POST', body: { machine: peerName } });
+    const hereBots = listOf(await api('/api/bots')).map((b) => b.id);
+    const hereRoutines = listOf(await api('/api/routines')).filter((r) => r.botId === id);
+    const thereBot = listOf(await bApi('/api/bots')).find((b) => b.id === id);
+    const thereRoutines = listOf(await bApi('/api/routines')).filter((r) => r.botId === id);
+    const thereTexts = listOf(await bApi(`/api/bots/${id}/messages?limit=50`)).map((m) => m.text).filter(Boolean);
+    const thereFile = await fsp.readFile(path.join(otherHome, 'workspace', 'mv82real', 'base.md'), 'utf8').catch(() => '');
+    const thereMemory = await fsp.readFile(path.join(otherHome, 'data', 'memory', id, 'MEMORY.md'), 'utf8').catch(() => '');
+    check('MOVE82-8 between two running machines: one request on the machine the bot is on, and the other machine has the same bot - same id, name and persona - with its chat history readable there, its memory, both routines (the one that was off still off) and the file its memory names at the same path; here the bot and its routines are gone, and the answer says in a sentence what went',
+      moved.status === 200 && moved.json?.machine === peerName && moved.json?.messages === 2 && moved.json?.routines === 2 && moved.json?.files === 1 && /已经搬到「远处的服务器」/.test(moved.json?.summary || '')
+      && made.status === 200 && r1.status === 200 && !hereBots.includes(id) && hereRoutines.length === 0
+      && thereBot?.name === '搬家丁' && thereTexts.includes('记一下基线') && thereTexts.includes('记在 mv82real/base.md 了')
+      && thereRoutines.map((r) => `${r.name}:${r.enabled}`).sort().join() === '发帖草稿:true,周快照:false'
+      && thereFile === '粉丝 12\n' && thereMemory === '基线在 mv82real/base.md\n',
+      JSON.stringify({ moved: [moved.status, moved.json?.error || moved.json?.summary], made: made.status, r1: r1.status, hereBot: hereBots.includes(id), hereRoutines: hereRoutines.length, thereBot: thereBot?.name, thereTexts, thereRoutines: thereRoutines.map((r) => [r.name, r.enabled]), thereFile, thereMemory }));
+
+    // The same name is already there: refused, and this machine keeps its bot and its routine as they were.
+    await api('/api/bots', { method: 'POST', body: { id, name: '搬家丁', role: '管账号' } });
+    const r3 = await api('/api/routines', { method: 'POST', body: { botId: id, name: '又一条', instruction: 'x', schedule: '0 9 * * *' } });
+    const refused = await api(`/api/bots/${id}/move`, { method: 'POST', body: { machine: peerName } });
+    const still = listOf(await api('/api/routines')).filter((r) => r.botId === id);
+    check('MOVE82-9 a bot of that name is already on the other machine: the move is refused in words that say what to do there, and here the bot is still in the list with its routine still on',
+      refused.status === 409 && refused.json?.error?.code === 'BOT_EXISTS_THERE' && /改名或删掉/.test(refused.json?.error?.message || '')
+      && listOf(await api('/api/bots')).some((b) => b.id === id) && still.length === 1 && still[0].enabled === true && r3.status === 200,
+      JSON.stringify({ refused: [refused.status, refused.json?.error], still: still.map((r) => r.enabled) }));
+    for (const r of still) await api(`/api/routines/${r.id}`, { method: 'DELETE' }).catch(() => {});
+  } finally {
+    await api(`/api/bots/${id}`, { method: 'DELETE' }).catch(() => {});
+    await api('/api/peers', { method: 'PUT', body: { peers: [] } }).catch(() => {});
+    await fsp.rm(path.join(P.workspaceDir, 'mv82real'), { recursive: true, force: true }).catch(() => {});
     if (other?.child) await stopProcess(other.child);
     await fsp.rm(otherHome, { recursive: true, force: true }).catch(() => {});
   }

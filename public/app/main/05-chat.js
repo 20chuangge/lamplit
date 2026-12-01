@@ -817,7 +817,6 @@ async function speakText(text, button = null, voiceOf = {}, ready = null) {
   updateSpeakBar();
 }
 
-
 /**
  * What the desktop app's right-click menu does with selected text (main.mjs
  * calls these): read it aloud, translate it, or hand it to the assistant.
@@ -1658,6 +1657,7 @@ const TOOL_TEXT = {
   bot_create: { label: '新建助手', title: '想新建一个助手', impact: '列表里会多一个成员，拥有你授予的工具。' },
   bot_update: { label: '修改助手', title: '想改一个助手的设置', impact: '会改名字、职责或它可用的工具。' },
   bot_delete: { label: '删除助手', title: '想删除一个助手', impact: '它的对话记录和群里的位置会一起消失，无法恢复。' },
+  bot_move: { label: '搬助手', title: '想把一个助手搬到另一台机器', impact: '它的记忆、聊天记录、定时任务和文件一起过去，这台机器上的收进归档。' },
   bot_list: { label: '查看助手', title: '想看看有哪些助手', impact: '只读取名单。' },
   group_create: { label: '新建群组', title: '想新建一个群组', impact: '会把几位助手拉进同一个对话。' },
   group_post: { label: '在群里发言', title: '想在群里发一条消息', impact: '群里所有成员都会看到。' },

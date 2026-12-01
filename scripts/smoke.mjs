@@ -334,6 +334,7 @@ async function main() {
     await stage('1.5.84: the search box also finds what was said', async () => (await import('./smoke-fix-1584.mjs')).fix1584Checks({ check, readText, base, keyDir: keyDir || process.env.ASSIST_DATA_DIR }));
     await stage('1.5.85: going on with what had stopped, a browser address bar on the phone', async () => (await import('./smoke-fix-1585.mjs')).fix1585Checks({ check, readText }));
     await stage('1.5.86: what using it as a person showed - cards that are done, a group\'s last word, the greeting', async () => (await import('./smoke-fix-1586.mjs')).fix1586Checks({ check, readText }));
+    await stage('1.5.87: a first start, the app\'s own notices, a message that did not go out', async () => (await import('./smoke-fix-1587.mjs')).fix1587Checks({ check, readText }));
     await stage('1.5.67: one rule for every bot - existing, new, on another machine', async () => (await import('./smoke-group-1567.mjs')).allBotsChecks({ check, toolsMod, groupsMod, readText }));
     await stage('1.5.67: bots are told which shell runs their commands; a bash command on Windows is caught before it runs', async () => (await import('./smoke-group-1567.mjs')).shellChecks({ check, toolsMod, groupsMod }));
     await stage('1.5.67: the read guard is off unless the human turns it on', async () => (await import('./smoke-group-1567.mjs')).readGuardDefaultChecks({ check, toolsMod, groupsMod, readText }));

@@ -3602,4 +3602,5 @@ window.DESK_I18N_EN = {
   "搜助手、群组、聊天记录": "Search bots, groups, chats",
   "机器离线，等它回来": "Its machine is off; waiting",
   "它那台机器离线了，等它回来": "its machine is off; waiting for it",
+  "没发出去：连不上 Lamplit。你写的话放回输入框了，连上以后再发一次。": "Not sent: Lamplit cannot be reached. Your words are back in the box; send again once it is back.",
 };

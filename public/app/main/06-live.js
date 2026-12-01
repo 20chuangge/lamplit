@@ -60,6 +60,18 @@ async function send() {
   } catch (err) {
     // Sent again once the browser is paired: kept for a machine that is off, it is drawn with the others that wait.
     if (err.code === 'LOCAL_KEY_REQUIRED' && state.afterPair) state.afterPair.then = (res) => { if (res?.queued) { myRow.remove(); loadOutbox(); } };
+    // 1.5.87: it never reached Lamplit (the hub is off, the network is gone). The bubble stayed in the chat as if
+    // sent, the box was empty, and a toast that fades was all that said otherwise - the words were lost. Now the
+    // bubble goes, the words (and the files) are back in the box, and the line above the chat says it is offline.
+    if (err.status === 0) {
+      myRow.remove();
+      if (!input.value) { input.value = text; autoGrow(input); }
+      if (files.length && !state.pendingFiles.length) { state.pendingFiles = files; renderAttachStrip(); }
+      toast('没发出去：连不上 Lamplit。你写的话放回输入框了，连上以后再发一次。', true);
+      state.conn.fails = Math.max(state.conn.fails, 1);
+      setConnected(false);
+      return;
+    }
     if (err.status !== 401) toast(err.status === 404 ? '服务端还没有群组消息接口（404）' : err.message, true);
   } finally {
     if (uploadTag) endPeerUpload();

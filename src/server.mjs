@@ -5307,13 +5307,18 @@ async function collectWaiting(state) {
 }
 
 /** A bot speaks up: a message in its chat (the sidebar marks it), and a notification where a window is open. */
+/** What the app says about its machines and queues, as against what a bot says about its work. */
+export const APP_NOTICES = new Set(['machine_back', 'outbox_sent']);
 async function initiativeSay(state, botId, text, { kind = '', notify = true } = {}) {
   const bot = await getBot(botId).catch(() => null);
   if (!bot) return;
   const turnId = uid('nudge');
   const ts = nowIso();
-  await state.runtime.record(bot.id, { kind: 'assistant', text, turnId, source: 'nudge', final: true });
-  state.bus.emit({ type: 'message', botId: bot.id, botName: bot.name, turnId, text, final: true, source: 'nudge', ts });
+  // 1.5.87: a notice about the machines is the app speaking, not the bot: drawn as one (no 朗读 beside it).
+  // 1.5.86 took 朗读 off the app's own notices, and this one was not marked as such - seen on the real window.
+  const notice = APP_NOTICES.has(kind) ? { system: true } : {};
+  await state.runtime.record(bot.id, { kind: 'assistant', text, turnId, source: 'nudge', final: true, ...notice });
+  state.bus.emit({ type: 'message', botId: bot.id, botName: bot.name, turnId, text, final: true, source: 'nudge', ts, ...notice });
   state.bus.emit({ type: 'turn.end', botId: bot.id, botName: bot.name, turnId, status: 'success', source: 'nudge', ts });
   if (notify) state.bus.emit({ type: 'initiative.say', botId: bot.id, botName: bot.name, text: String(text).split('\n').slice(0, 3).join(' ').slice(0, 200), kind, ts });
   await audit({ kind: 'initiative.said', botId: bot.id, what: kind, lines: String(text).split('\n').length });

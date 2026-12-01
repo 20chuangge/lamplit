@@ -110,6 +110,21 @@ export function cleanDescriptor(d) {
 export const relayServerName = (id) => `${id}.${RELAY_SNI_SUFFIX}`;
 
 /**
+ * What a broken direct channel is reported as (1.5.81). The line below wrote a code onto the error it was
+ * handed, and some errors do not let it be written (theirs is read-only): the handler threw, nothing caught
+ * it, and the whole process went down with every task in it - five times in three minutes on 12-01, each time
+ * the channel to a far server broke. The error it was handed is left as it is and kept as the cause.
+ */
+export function directFailure(err) {
+  let message = '';
+  let code = '';
+  try { message = err?.message; code = err?.code; } catch { /* an error that cannot even be read */ }
+  const failure = new Error(typeof message === 'string' && message ? message : 'direct: the channel broke', { cause: err });
+  failure.code = typeof code === 'string' && code ? code : 'DIRECT_FAILED';
+  return failure;
+}
+
+/**
  * TLS to computer d over a stream of its direct channel (直连, 1.5.46): the same
  * handshake and the same pinned certificate as through the relay.
  */
@@ -128,7 +143,7 @@ function tlsOverDirect(stream, d, timeoutMs) {
       socket.viaDirect = true;
       resolve(socket);
     });
-    socket.on('error', (err) => { clearTimeout(timer); reject(Object.assign(err, { code: err.code || 'DIRECT_FAILED' })); });
+    socket.on('error', (err) => { clearTimeout(timer); reject(directFailure(err)); });
   });
 }
 

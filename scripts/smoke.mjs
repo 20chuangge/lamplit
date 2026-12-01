@@ -327,6 +327,7 @@ async function main() {
     await stage('1.5.78: a server on the internet is not talked to in the clear', async () => (await import('./smoke-fix-1578.mjs')).fix1578Checks({ check, readText }));
     await stage('1.5.79: the right screen to take over, a search on the phone, one question from a waiting board, a missed answer is not off, further back in a chat', async () => (await import('./smoke-fix-1579.mjs')).fix1579Checks({ check, readText }));
     await stage('1.5.80: a machine the relay reaches closes its own port to the internet', async () => (await import('./smoke-fix-1580.mjs')).fix1580Checks({ check, readText }));
+    await stage('1.5.81: a broken direct channel does not take the process down', async () => (await import('./smoke-fix-1581.mjs')).fix1581Checks({ check, readText }));
     await stage('1.5.67: one rule for every bot - existing, new, on another machine', async () => (await import('./smoke-group-1567.mjs')).allBotsChecks({ check, toolsMod, groupsMod, readText }));
     await stage('1.5.67: bots are told which shell runs their commands; a bash command on Windows is caught before it runs', async () => (await import('./smoke-group-1567.mjs')).shellChecks({ check, toolsMod, groupsMod }));
     await stage('1.5.67: the read guard is off unless the human turns it on', async () => (await import('./smoke-group-1567.mjs')).readGuardDefaultChecks({ check, toolsMod, groupsMod, readText }));

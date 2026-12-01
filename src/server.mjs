@@ -7049,9 +7049,32 @@ export async function startServer({ port = DEFAULT_PORT, host = HOST } = {}) {
   return { server, state, port: actualPort, url };
 }
 
+/**
+ * A mistake in one connection's handler does not end every task (1.5.81): it is written down and the process
+ * stays. More than `limit` of them within `windowMs` is no longer one connection: then it leaves, and
+ * whatever started it starts it afresh, as before.
+ */
+export function crashGuard({ limit = 5, windowMs = 60_000, now = Date.now } = {}) {
+  const seen = [];
+  return () => {
+    const t = now();
+    seen.push(t);
+    while (seen.length && t - seen[0] > windowMs) seen.shift();
+    return seen.length > limit ? 'leave' : 'stay';
+  };
+}
+
 const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
 
 if (isMain) {
+  const guard = crashGuard();
+  process.on('uncaughtException', (err) => {
+    console.error('[assistant] uncaught exception, still running:', err);
+    if (guard() === 'leave') {
+      console.error('[assistant] too many uncaught exceptions in a minute, leaving to be started afresh');
+      process.exit(1);
+    }
+  });
   startServer().catch((err) => {
     if (err.code === 'EADDRINUSE') {
       console.error(`[assistant] port ${DEFAULT_PORT} is already in use. Set PORT to a free port (PORT=0 picks one).`);

@@ -462,12 +462,23 @@ export function isGoOn(text) {
 }
 
 /** What a go-on is told about the turn that stopped (1.5.50, S1): what it already did; go on from there. */
-export function resumeNote({ text = '', status = '', waitingFor = '', actions = [] } = {}) {
+export function resumeNote({ text = '', status = '', waitingFor = '', actions = [], tool = '' } = {}) {
   const why = waitingFor === 'takeover' ? '等用户接管屏幕' : waitingFor === 'login' ? '等用户填登录信息'
+    : status === 'needs_approval' ? `${tool ? `「${tool}」` : '有一步'}要用户点头，当时没人在`
     : status === 'cancelled' ? '被用户停下' : status === 'timeout' ? '超时' : status === 'max_steps' ? '到了单轮步数上限' : status === 'budget' ? '到了今天的预算' : '出错';
-  return `（系统）上一轮在做「${String(text).slice(0, 200)}」时停下了（${why}）。用户说继续，就是从断点接着做：先看一眼现在停在哪一步（看一次就够），然后接着做没做完的；不要从头再核对、重做已经做完的步骤。`
+  // 1.5.85 (12-01): a 「继续」 hours later carried on a hand-made migration that had meanwhile been done another
+  // way - it replaced what was already in place. Where it stopped is looked at, and so is what the rest would touch.
+  return `（系统）上一轮在做「${String(text).slice(0, 200)}」时停下了（${why}）。用户说继续，就是从断点接着做：先看一眼现在停在哪一步（看一次就够），以及剩下几步要动的东西是不是还和停下时一样——这段时间里它可能已经被别的办法办完、改过或搬走了；已经办完的步骤跳过并说一句，不要再做一遍。然后接着做没做完的；不要从头再核对、重做已经做完的步骤。`
+    + (status === 'needs_approval' ? '\n用户现在在：停下的那一步接着做，它该先问的仍然会问。' : '')
     + (actions.length ? `\n上一轮已经做过的操作（系统记录，可信）：${OUT_NOTE(actions)}\n- ${actions.join('\n- ')}` : '');
 }
+/**
+ * A task that waited and is picked up again (1.5.85): time has passed, and what its open steps would change may
+ * no longer be as it was. 12-01: steps written at 16:00 (pack, unpack, rebuild the routines, delete the bots here)
+ * were carried on at 19:15, after the bots had been moved another way - it rebuilt routines that were already there.
+ */
+export const TASK_STANDS_NOW = 'Before the next step, look once at how things stand now: what the open steps would create, change or delete may already have been done another way, changed or moved since they were written. A step that is already done: mark it done with one line saying so and do not do it again; a step that no longer applies: say so and skip it.';
+
 /** How long a stopped turn waits for 「继续」. */
 const RESUME_MS = 6 * 60 * 60 * 1000;
 
@@ -1922,9 +1933,9 @@ export class AgentRuntime {
         task.status === 'waiting' && task.held === 'new_message'
           ? 'It is on hold: when you asked to do a step, the human sent a new message instead of allowing it, so that step was not done. Do not go back to this task on your own and do not retry that step. Only if this message picks it up (an answer to what you asked, a new name or direction, 继续): mark the step you work on with task_step and carry on. Anything else: just do what they ask now and leave the task as it is.'
           : task.status === 'waiting'
-          ? 'It waits for the human (a step is blocked on their answer). If this message answers it or says go on, mark that step doing or done with task_step and carry on; if they moved on to something else, call task_end(done=false) and answer what they asked.'
+          ? `It waits for the human (a step is blocked on their answer). If this message answers it or says go on, mark that step doing or done with task_step and carry on; if they moved on to something else, call task_end(done=false) and answer what they asked. ${TASK_STANDS_NOW}`
           : task.status === 'stalled'
-            ? 'It stopped because it was not moving. If the human says go on (继续) or gives a new direction, mark the step you work on with task_step and carry on; if they moved on to something else, call task_end(done=false).'
+            ? `It stopped because it was not moving. If the human says go on (继续) or gives a new direction, mark the step you work on with task_step and carry on; if they moved on to something else, call task_end(done=false). ${TASK_STANDS_NOW}`
             : 'Work through the open steps in order. Mark each with task_step as soon as it is done (one line: what was made and where). A step that needs the human (a decision, a login, facts only they have): mark it blocked with the question and ask it. You are started again automatically while steps are open, so never stop to ask "要不要继续". When every step is done, give the human the result.',
         '',
       ] : [
@@ -2327,7 +2338,7 @@ export class AgentRuntime {
       if (kept && Date.now() - kept.at < RESUME_MS && isGoOn(text)) {
         this.unfinished.delete(bot.id);
         resumedText = kept.text;
-        hiddenNote = [hiddenNote, resumeNote({ text: kept.text, status: kept.status, waitingFor: kept.waitingFor, actions: describeActions(kept.receipts) })].filter(Boolean).join('\n\n');
+        hiddenNote = [hiddenNote, resumeNote({ text: kept.text, status: kept.status, waitingFor: kept.waitingFor, actions: describeActions(kept.receipts), tool: kept.tool || '' })].filter(Boolean).join('\n\n');
         if (!priorReceipts.length) priorReceipts = kept.receipts || [];
       }
       const systemPrompt = (await this.buildSystemPrompt(bot, { unattended, group: groupContext, groupRole, depth, task }))
@@ -2838,10 +2849,13 @@ export class AgentRuntime {
       if (!groupContext) {
         this.unfinished = this.unfinished || new Map();
         const waitedFor = waitingFor || live.waitingFor || '';
-        if (waitedFor === 'takeover' || waitedFor === 'login' || !['success', 'needs_approval'].includes(status)) {
+        // 1.5.85: a step that needed a yes while nobody was there (a routine at 20:05) is unfinished too. The human's
+        // 「继续」 started the whole check from the top again: nothing told the new turn there had been one before.
+        const leftAlone = status === 'needs_approval' && unattended;
+        if (waitedFor === 'takeover' || waitedFor === 'login' || leftAlone || !['success', 'needs_approval'].includes(status)) {
           const was = this.unfinished.get(bot.id);
           this.unfinished.set(bot.id, {
-            at: Date.now(), status, waitingFor: waitedFor,
+            at: Date.now(), status, waitingFor: waitedFor, tool: pausedTool ? toolLabel(pausedTool) : '',
             // A go-on that stopped again keeps the request it carried on, not 「继续」.
             text: resumedText || (source === 'task' && was ? was.text : String(text).slice(0, 300)),
             receipts: turnReceipts.filter((r) => r.ok !== false).slice(-60),

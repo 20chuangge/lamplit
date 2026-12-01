@@ -1011,7 +1011,7 @@ export function createRegistry(deps) {
       if (action === 'type' && args?.submit) {
         const box = await phoneOf(ctx).focusedBox(args || {});
         if (!seen.app && box.app) seen.app = box.app;
-        sends = !box.search;
+        sends = !(box.search || box.address); // 1.5.85: a browser's address bar opens a page
       }
       const app = seen.app ? { pkg: seen.app, label: appLabel(seen.app) } : null;
       // A card's counters and state (「评论 0」「赞 3」「已发布」) are not a button's words (1.5.68; 11-24: opening a note

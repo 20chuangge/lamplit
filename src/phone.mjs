@@ -62,6 +62,18 @@ export function isSearchBox(box, nodes = []) {
   return row.some((n) => /^(搜索|搜一搜|search)$/i.test(says(n)));
 }
 
+/**
+ * Is this box a browser's address bar (1.5.85)? Enter there opens a page; it sends nothing. 12-01 20:07: a
+ * routine typed an address into Chrome on the phone, was asked about as 「可能付款、发送、发布或删除」, and stopped
+ * with nobody there. Only the bar itself - by the id browsers give it, in an app that is a browser; a box
+ * inside a web page (a form, a comment) has no such id and is judged as before.
+ */
+const BROWSER_APPS = /^(com\.android\.chrome|com\.chrome\.(beta|dev|canary)|org\.mozilla\.(firefox|fenix|focus)|com\.microsoft\.emmx|com\.android\.browser|com\.heytap\.browser|com\.coloros\.browser|com\.sec\.android\.app\.sbrowser|com\.huawei\.browser|com\.mi\.globalbrowser|com\.vivo\.browser|com\.UCMobile|com\.quark\.browser|com\.tencent\.mtt|com\.brave\.browser|com\.opera\.browser|mark\.via|com\.duckduckgo\.mobile\.android)/i;
+const ADDRESS_BAR_ID = /(^|[:/_])(url_bar|url_field|url_edit|location_bar|address_bar|addressbar|omnibox|mozac_browser_toolbar_edit_url_view|search_box_text)$/i;
+export function isAddressBar(box, app = '') {
+  return Boolean(box && BROWSER_APPS.test(String(app || '')) && ADDRESS_BAR_ID.test(String(box.id || '')));
+}
+
 export function phoneStepKind(words) {
   const w = String(words || '');
   if (/支付|付款|转账|买单|购买|下单|提交订单|充值|\b(pay|buy|purchase|confirm payment)\b/i.test(w)) return 'pay';
@@ -703,7 +715,7 @@ export function createPhone({ adb, exec = runAdb, workspaceDir, tmpDir = () => h
       const serial = await pick(args.device);
       const ui = await readUi(serial);
       const box = ui.nodes.find((n) => n.focused && n.editable) || null;
-      return { app: ui.app, box, search: isSearchBox(box, ui.nodes) };
+      return { app: ui.app, box, search: isSearchBox(box, ui.nodes), address: isAddressBar(box, ui.app) };
     } catch {
       return { app: '', box: null, search: false };
     }

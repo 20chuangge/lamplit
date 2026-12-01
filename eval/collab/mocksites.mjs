@@ -138,7 +138,10 @@ async function doPublish(){const m=document.querySelector('input[name=mark]:chec
     let body = {};
     if (req.method === 'POST') {
       const chunks = [];
-      for await (const c of req) chunks.push(c);
+      // 1.5.88: a caller that goes away halfway through its request (a scenario switches a hub off or restarts
+      // it while a bot is posting) made this read throw - outside any try, in an async handler: an unhandled
+      // rejection that took the whole run down ("Error: aborted", a smoke run on 12-01). That request is dropped.
+      try { for await (const c of req) chunks.push(c); } catch { res.destroy(); return; }
       const raw = Buffer.concat(chunks).toString('utf8');
       try { body = raw ? JSON.parse(raw) : {}; } catch { body = Object.fromEntries(new URLSearchParams(raw)); }
     }

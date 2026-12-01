@@ -4587,7 +4587,11 @@ export class AgentRuntime {
       if (ctx.group?.id) {
         await this.recordGroupMessage(ctx.group.id, {
           kind: 'approval', from: bot.id, name, turnId, approvalId: resolution.approval?.id || request?.id || '',
-          risk: verdict.risk, reason: verdict.reason, decision: resolution.decision, note: resolution.note || '', args: truncateJson(askArgs, 1500),
+          // 1.5.88: what the human left in the boxes, and that they changed it. The group kept the draft as it was
+          // first shown: a title changed on the card and sent stood in the group's history with its old words and
+          // 「你允许了这一步」 - what went out was the new one.
+          risk: verdict.risk, reason: verdict.reason, decision: resolution.decision, note: resolution.note || '', args: truncateJson(edits ? args : askArgs, 1500),
+          ...(edits && ctx.humanEdited?.length ? { edited: true } : {}),
         });
       }
       // Keep the decision in the transcript, so a reloaded page still shows what

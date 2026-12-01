@@ -40,7 +40,7 @@ export const GROUP_MAX_MEMBERS = 6;
 // 'handoff' (1.2.164): one bot giving another a piece of the group's work, {from, to, text}.
 // 'approval' (1.5.74): a member's card the human answered, kept so the group still shows it after a reload.
 export const GROUP_MESSAGE_KINDS = ['user', 'assistant', 'tool', 'approval', 'status', 'plan', 'handoff'];
-const APPROVAL_FIELDS = ['approvalId', 'risk', 'reason', 'decision', 'note', 'args'];
+const APPROVAL_FIELDS = ['approvalId', 'risk', 'reason', 'decision', 'note', 'args', 'edited'];
 
 const PREVIEW_MAX_CHARS = 120;
 // Same widening strategy as the sidebar preview for bots: only a small tail is

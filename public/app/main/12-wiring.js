@@ -523,6 +523,24 @@ function wireChrome() {
   $('botedit-save').addEventListener('click', saveBotEdit);
   $('botedit-delete').addEventListener('click', deleteBotFlow);
   $('botedit-move').addEventListener('click', moveBotFlow);
+  // 1.5.86: 「接管屏幕」 and 「我弄好了，继续」 stayed lit on every such card of a chat, also on steps done long
+  // ago - the brightest thing in a finished chat, and a click sent 「继续」 to a bot that waits for nothing.
+  // A card the human has answered since (a line of theirs comes after it) is settled: marked, buttons gone.
+  let settleTimer = null;
+  const settleTakeoverCards = () => {
+    const rows = [...messagesEl.querySelectorAll(':scope > .row')];
+    const lastOfHuman = rows.map((r) => r.classList.contains('user')).lastIndexOf(true);
+    rows.forEach((row, i) => {
+      const card = row.querySelector('.takeover-card:not(.login-card):not(.settled)');
+      if (!card || i > lastOfHuman) return;
+      card.classList.add('settled');
+      card.querySelector('.btn-row')?.remove();
+      card.querySelector('.row-note')?.remove();
+      const title = card.querySelector('.takeover-title');
+      if (title) title.textContent = '已处理 · 接管屏幕';
+    });
+  };
+  new MutationObserver(() => { clearTimeout(settleTimer); settleTimer = setTimeout(settleTakeoverCards, 60); }).observe(messagesEl, { childList: true });
   $('botedit-avatar').addEventListener('click', () => {
     const id = state.botEditingId;
     closeBotEdit();

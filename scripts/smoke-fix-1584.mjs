@@ -88,7 +88,7 @@ export async function fix1584Checks({ check, readText, base, keyDir }) {
     JSON.stringify({ here: [here.status, here.body.hits?.length], everywhere: [everywhere.status, everywhere.body.hits?.[0]?.machine], short: short.body.hits?.length, gone: gone.body.hits?.length }));
 
   check('SEARCH84-5 the page: the search box above the list is always there and says it also searches the chats (before: only from ten chats on, and not when one machine was shown); the words typed are looked for after a short pause and an answer to an older query is dropped; a click opens the chat far enough back for that line and brings it into view; a machine that is off or cannot search yet is named under the hits',
-    index.includes('placeholder="找助手或群组，也搜聊天记录"') && index.includes('placeholder="搜助手、群组和聊天记录"')
+    index.includes('aria-label="找助手或群组，也搜聊天记录"') && index.includes('placeholder="搜助手、群组和聊天记录"')
     && wiring.includes("for (const id of ['home-search', 'roster-search']) $(id)?.addEventListener('input', searchSaid);")
     && page.includes('if (seq === saidSearch.seq) renderSaidHits(data || {});') && page.includes('}, 350);')
     && page.includes('chatLines.set(key, Math.min(CHAT_LINES_CAP, Math.max(chatLimit(key), h.back + 10)));')

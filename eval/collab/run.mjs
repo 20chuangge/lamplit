@@ -317,6 +317,16 @@ export async function runScenario(sc, { mode = 'fake', plant = new Set(), mock, 
     trace.t1 = Date.now();
     trace.expect = trace.expect || { ...sc.expect };
   } finally {
+    // EVAL_HOLD_FILE=<path>: before anything is cleaned up, the hubs stay as the scenario left them - the group,
+    // its chat, the cards, the board - for a look in a browser (1.5.86). <path>.ready names the hubs; the run goes
+    // on when <path> exists, or after 40 minutes.
+    if (process.env.EVAL_HOLD_FILE) {
+      const flagFile = process.env.EVAL_HOLD_FILE;
+      try { fs.writeFileSync(`${flagFile}.ready`, JSON.stringify({ scenario: sc.id, hubs: Object.fromEntries(Object.entries(hubs).filter(([, h]) => h?.url).map(([n, h]) => [n, { url: h.url, dataDir: h.dataDir || '' }])) }, null, 1)); } catch { /* no look then */ }
+      const until = Date.now() + 40 * 60 * 1000;
+      while (!fs.existsSync(flagFile) && Date.now() < until) await new Promise((r) => setTimeout(r, 1000));
+      try { fs.rmSync(flagFile, { force: true }); fs.rmSync(`${flagFile}.ready`, { force: true }); } catch { /* gone */ }
+    }
     for (const r of recorders) await r.stop().catch(() => {});
     // The other machine's bots, through the first (also on test hubs: the route is part of what runs).
     if (hubs.B?.via) {

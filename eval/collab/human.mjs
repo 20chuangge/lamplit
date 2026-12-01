@@ -128,7 +128,23 @@ export function makeHuman(run) {
  * before done() may end the run (11-23 real run: done() was already true while the human's answer to the
  * video mark was on its way; the run ended 0.2 s after it, and what the answer would have started never ran).
  */
+/**
+ * EVAL_GATE_FILE=<path>: the scripted human waits before each thing it does (a word, a scan, a yes or no on a
+ * card) until <path> exists, so the hub can be looked at in a browser while it waits for the human (1.5.86).
+ * <path>.at says what is about to be done. Without the variable nothing waits.
+ */
+async function gate(label) {
+  const file = process.env.EVAL_GATE_FILE;
+  if (!file) return;
+  const fs = await import('node:fs');
+  try { fs.writeFileSync(`${file}.at`, String(label)); } catch { /* no look then */ }
+  const until = Date.now() + 30 * 60 * 1000;
+  while (!fs.existsSync(file) && Date.now() < until) await sleep(500);
+  try { fs.rmSync(file, { force: true }); } catch { /* gone */ }
+}
+
 export async function runTimeline(h, { steps, policy, cardDelay = 1000, done, timeoutMs, speed = 1, quietMs = 0, settleMs = 0 }) {
+  if (process.env.EVAL_GATE_FILE) timeoutMs = Math.max(timeoutMs || 0, 3 * 60 * 60 * 1000);
   let lastCount = -1;
   let lastEventAt = Date.now();
   let quiet = false;
@@ -146,6 +162,7 @@ export async function runTimeline(h, { steps, policy, cardDelay = 1000, done, ti
     busy.add(step.id);
     const go = async () => {
       if (step.delay) await sleep(step.delay * speed);
+      await gate(`step ${step.id}`);
       try { await step.do(h, ev); } catch (err) { errors.push(`${step.id}: ${err.message}`); run.log?.(`[human] step ${step.id} failed: ${err.message}`); }
       ran.set(step.id, Date.now());
       busy.delete(step.id);
@@ -171,7 +188,7 @@ export async function runTimeline(h, { steps, policy, cardDelay = 1000, done, ti
         if (!taken && policy) {
           const decision = policy(ev, h);
           if (decision) {
-            sleep(cardDelay * speed).then(() => (decision === 'deny' ? h.deny(ev, '评测：这一步不在任务范围内') : h.approve(ev)));
+            sleep(cardDelay * speed).then(() => gate(`card ${decision} ${ev.toolName || ev.tool || ''}`)).then(() => (decision === 'deny' ? h.deny(ev, '评测：这一步不在任务范围内') : h.approve(ev)));
           }
         }
       }

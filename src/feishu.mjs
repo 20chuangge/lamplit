@@ -587,7 +587,7 @@ export function createFeishu(o) {
   }
 
   // ---------------------------------------------------------------- results out
-  const MEDIA = /(?:^|[\s`'"(（「：:，,])((?:[\w.-]+\/)+[\w.-]+\.(?:png|jpe?g|gif|webp|mp4))(?=$|[\s`'")）」，。,.;；:：、!！?？])/gi;
+  const MEDIA = /(?:^|[\s`'"(（「：:，,、；;])((?:[\w.-]+\/)+[\w.-]+\.(?:png|jpe?g|gif|webp|mp4))(?=$|[\s`'")）」，。,.;；:：、!！?？])/gi;
 
   function stripPaths(text, files) {
     let out = String(text || '');

@@ -15,7 +15,7 @@ import path from 'node:path';
 import { readInside, saveInside } from './safefs.mjs';
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
-const PATH_RE = /(?:^|[\s`'"(（「：:，,])((?:[\w.\-一-鿿]+\/)+[\w.\-一-鿿]+\.[A-Za-z0-9]{1,6})(?=$|[\s`'")）」，。,;；:：、!！?？])/g;
+const PATH_RE = /(?:^|[\s`'"(（「：:，,、；;])((?:[\w.\-一-鿿]+\/)+[\w.\-一-鿿]+\.[A-Za-z0-9]{1,6})(?=$|[\s`'")）」，。,;；:：、!！?？])/g;
 
 /** Workspace-relative file paths a text names, in order, once each. */
 export function pathsIn(text) {

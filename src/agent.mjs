@@ -479,6 +479,16 @@ export function resumeNote({ text = '', status = '', waitingFor = '', actions = 
  */
 export const TASK_STANDS_NOW = 'Before the next step, look once at how things stand now: what the open steps would create, change or delete may already have been done another way, changed or moved since they were written. A step that is already done: mark it done with one line saying so and do not do it again; a step that no longer applies: say so and skip it.';
 
+/** The line a group reads when work is given out: how many items and who has them. */
+export function boardSay(count, owners = []) {
+  const who = owners.join('、');
+  if (count <= 1) return `交给${who}来做，做完我来汇总。`;
+  return owners.length <= 1 ? `分成 ${count} 项，都由${who}来做，做完我来汇总。` : `分成 ${count} 项，由${who}分别负责，做完我来汇总。`;
+}
+
+/** What a group reads when its coordinator stopped on the same step three times (1.5.86). */
+export const STUCK_IN_GROUP = '同一个操作原样重复了 3 次，看起来卡住了，我先停下。任务板上做完的都还在；回一句「继续」让我再试，或者告诉我换个做法。';
+
 /** How long a stopped turn waits for 「继续」. */
 const RESUME_MS = 6 * 60 * 60 * 1000;
 
@@ -2889,7 +2899,10 @@ export class AgentRuntime {
         if (status !== 'cancelled' && summary && !quietLimit && !nothingToAdd) {
           const spoke = await this.groups.hasAssistantMessage(group.id, turnId, bot.id).catch(() => false);
           if (!spoke) {
-            await this.recordGroupMessage(group.id, { kind: 'assistant', from: bot.id, text: stripOwnTag(summary, bot.name), turnId });
+            // 1.5.86: the stop on three identical steps has words for the human in a 1:1 chat; a group got the
+            // English line of the log (「Stopped: repeated group_plan three times.」) as the coordinator's last word.
+            const said = /^Stopped: repeated /.test(summary) ? STUCK_IN_GROUP : stripOwnTag(summary, bot.name);
+            await this.recordGroupMessage(group.id, { kind: 'assistant', from: bot.id, text: said, turnId });
           }
         }
         await this.recordGroupMessage(group.id, { kind: 'status', from: bot.id, status, turnId });
@@ -3057,7 +3070,8 @@ export class AgentRuntime {
         const names = new Map(members.map((m) => [m.id, m.name]));
         const owners = [...new Set(made.plan.tasks.map((t) => names.get(t.owner) || t.owner))];
         result = { ok: true, planId: made.plan.id, tasks: made.plan.tasks.length };
-        board = { plan: made.plan, say: `分成 ${made.plan.tasks.length} 项，由${owners.join('、')}分别负责，做完我来汇总。` };
+        // 1.5.86: one item given to one member is not 「分成 1 项，由某某分别负责」.
+        board = { plan: made.plan, say: boardSay(made.plan.tasks.length, owners) };
       }
     } else if (call.name === 'task_ask_member') {
       const to = resolveMember(members, args.to);
@@ -4742,7 +4756,10 @@ export class AgentRuntime {
     // The group transcript gets a compact chip per tool (no output): enough for
     // the human to see what the coordinator did, without dumping file contents.
     if (ctx.groupTurn && name !== 'task_finish') {
-      await this.recordGroupMessage(ctx.group.id, { kind: 'tool', from: bot.id, name, turnId });
+      // 1.5.86: the two cards the human acts on keep their one sentence (what to do on the screen, what to log in to).
+      // In a group the card said 「完成这一步」 and the sentence came in a bubble under it.
+      const ask = name === 'request_takeover' || name === 'request_login' ? { args: { reason: String(args?.reason || args?.site || args?.name || '').slice(0, 200) } } : {};
+      await this.recordGroupMessage(ctx.group.id, { kind: 'tool', from: bot.id, name, turnId, ...ask });
     }
     await audit({
       kind: 'tool.run',
@@ -4906,7 +4923,7 @@ export async function recoverInterruptedTurns({ bus = null } = {}) {
               ? `应用重启时这一轮被打断了。任务「${openTasks.get(record.botId).goal}」会在半分钟内自动接着做，已经写好的文件都还在。`
               : record.groupId && openBoards.has(record.groupId)
               ? '应用重启时这一轮被打断了。群里的任务板会在半分钟内自动接着做，已经写好的文件都还在。'
-              : '应用重启时这一轮被打断了，没有做完，也不会自动重做。已经写好的文件都还在工作区里；需要的话再跟我说一次。如果它当时在等你批准，那张卡片还在「动态」里。',
+              : '应用重启时这一轮被打断了，没有做完，也不会自动重做。已经写好的文件都还在工作区里；需要的话再跟我说一次。如果我当时在等你批准，那张卡片还在「动态」里。',
             system: true,
             recovered: true,
             turnId: record.id,

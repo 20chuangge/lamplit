@@ -153,7 +153,8 @@ function drawGroupWorking() {
     const chip = el('button', 'group-working-chip');
     chip.type = 'button';
     chip.title = '打开它的对话';
-    const doing = w.tool ? `正在${toolNameLabel(w.tool)}` : (w.label || '正在想');
+    // 1.5.86: a member whose machine went off was still 「正在想」 until the coordinator noticed.
+    const doing = ownerMachineOff(w.botId) ? '它那台机器离线了，等它回来' : w.tool ? `正在${toolNameLabel(w.tool)}` : (w.label || '正在想');
     chip.append(avatarNode(member, 22), el('b', '', member.name || w.name || ''), el('span', '', w.steps ? `${doing} · 第 ${w.steps} 步` : doing));
     chip.addEventListener('click', () => openBotDm(member.id));
     return chip;

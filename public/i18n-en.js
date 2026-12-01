@@ -3598,4 +3598,8 @@ window.DESK_I18N_EN = {
   "「{0}」的版本还不能搜聊天记录，更新后就可以。": "\"{0}\" is on a version that cannot search chats yet; it can after an update.",
   "这条太早了，一次最多打开最近 {0} 行，往上还有。": "That one is too far back: at most the last {0} lines open at once; there is more above.",
   "已经打开到那段对话附近。": "Opened near that part of the chat.",
+  "已处理 · 接管屏幕": "Done · screen handed over",
+  "搜助手、群组、聊天记录": "Search bots, groups, chats",
+  "机器离线，等它回来": "Its machine is off; waiting",
+  "它那台机器离线了，等它回来": "its machine is off; waiting for it",
 };

@@ -1404,7 +1404,7 @@ function mentionedImages(text) {
     seen.add(p);
     out.push({ path: p, ...fileKind(p), name: p.split('/').pop(), size: '' });
   };
-  const before = '(?:^|[\\s`\'"(（「：:，,])';
+  const before = '(?:^|[\\s`\'"(（「：:，,、；;])';
   const after = '(?=$|[\\s`\'")）」（(，。,.;；:：、!！?？])';
   const hits = [];
   for (const m of src.matchAll(new RegExp(`${before}((?:${PATH_CH}+\\/)+${PATH_CH}+\\.(?:${FILE_EXTS}))${after}`, 'giu'))) hits.push({ at: m.index, path: m[1] });
@@ -1535,7 +1535,7 @@ function fillBubble(bubble, raw, system = false, botId = '', fold = 'long') {
     for (const f of images) list.appendChild(attachmentNode(f));
     bubble.appendChild(list);
   }
-  if (voice.status?.tts?.available && String(text || '').trim()) bubble.appendChild(speakButton(text, botId || state.botId));
+  if (voice.status?.tts?.available && String(text || '').trim() && !system) bubble.appendChild(speakButton(text, botId || state.botId)); // 1.5.86: not on a notice the app wrote itself
 }
 
 /** Full-size image viewer inside the app; Esc or a click closes it. */

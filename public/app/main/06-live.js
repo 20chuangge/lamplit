@@ -780,6 +780,9 @@ function buildApprovalCard(data) {
   // The headline in plain words (a fixed template per tool and its arguments).
   // A send (1.5.65): what leaves and where, plainly - 「要把这 9 张图传到 tmpfiles.org，谁有链接都能看」.
   card.appendChild(el('div', 'approval-title', data.send?.text || cardTitle(data, info, many)));
+  // 1.5.86: an answered card in the history says which one it was. Three drafts given a yes or a no in a row
+  // read 「先给你看要发出去的草稿」 three times - which post, which application, only behind 技术细节 as JSON.
+  if (resolved && !data.draft) { const what = answeredWhat(data.args); if (what) card.appendChild(el('div', 'approval-what', what)); }
 
   if (!resolved) {
     const why = looking ? (data.from?.machine ? `在「${data.from.machine}」上运行命令前，都先问你一次` : '在这台电脑上运行命令前，都先问你一次') : reasonLabel(data.reason);

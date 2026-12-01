@@ -492,6 +492,16 @@ function settleFromResult(ev) {
   if (row && main) { row.classList.add('receipt-main'); main.replaceWith(row); }
 }
 
+/** What an answered card was about, in one line, from what the step named: its title, and where it was going. */
+function answeredWhat(args) {
+  const a = args && typeof args === 'object' ? args : {};
+  const flat = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
+  const title = flat(a.title) || flat(a.subject) || flat(a.name);
+  const place = flat(a.channel) || flat(a.site) || flat(a.to);
+  if (!title) return '';
+  return `「${title.length > 60 ? `${title.slice(0, 60)}…` : title}」${place ? ` → ${place.slice(0, 30)}` : ''}`;
+}
+
 /** An answered card drawn from the history: the step's own result when it is there. */
 function historyReceipt(data) {
   const good = data.decision === 'approved' || data.decision === 'approve';

@@ -123,7 +123,7 @@ export async function fixes1563Checks({ check, readText, api, base, rawFetch, st
       check('F63-1c a hub given kickoff:true in a hand-over marks the turn as an introduction, and its daily note does not count it as unseen work; without it (an older peer) it counts as before',
         r1.status === 200 && r2.status === 200 && r3.status === 200
         && r1.item.unread && r1.item.intro === true && !/做完了你还没看/.test(note1)
-        && r2.item.unread && !r2.item.intro && r3.item.unread && !r3.item.intro && /1 件做完了你还没看[^\n]*\n- 1 件做完了你还没看：研究/.test(note3),
+        && r2.item.unread && !r2.item.intro && r3.item.unread && !r3.item.intro && /1 件做完了你还没看[^\n]*\n- 做完了还没看：研究/.test(note3),
         JSON.stringify({ marked: r1.item, odd: r2.item, old: r3.item, note1: note1.slice(0, 120), note3: note3.slice(0, 160) }));
     } finally {
       if (own) await stopProcess(own.child).catch(() => {});

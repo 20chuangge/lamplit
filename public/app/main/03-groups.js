@@ -458,6 +458,11 @@ function renderGroupMessages() {
 /* ---------------------------------------------------------------------
    group task board: who does what, live
    --------------------------------------------------------------------- */
+/** Is the member that has this work on a machine that does not answer now? ("id@machine"; this machine always answers.) */
+function ownerMachineOff(owner) {
+  const at = String(owner || '').indexOf('@');
+  return at > 0 && machineOffline(String(owner).slice(at + 1));
+}
 const PLAN_STATUS = {
   todo: ['待开始', 'todo'], doing: ['进行中', 'doing'], waiting_human: ['等你回复', 'ask'], done: ['完成', 'done'],
   failed: ['没做成', 'fail'], skipped: ['跳过', 'skip'], stopped: ['已停止', 'skip'],
@@ -589,7 +594,9 @@ function fillPlanCard(card, plan, view = null) {
     if (!solo) text.appendChild(el('small', '', `${who?.name || t.owner}${t.needs?.length ? ` · 等第 ${t.needs.map((n) => n.slice(1)).join('、')} 项` : ''}`));
     sum.appendChild(text);
     // Cut off from the machine it was done on (1.5.67): 被打断, waiting for the human's 重做 / 不用了.
-    sum.appendChild(el('span', 'plan-chip', t.cut && t.status === 'waiting_human' ? '被打断' : (PLAN_STATUS[t.status] || PLAN_STATUS.todo)[0]));
+    // 1.5.86: work on a machine that does not answer now is not 「进行中」: it waits for that machine.
+    const away = t.status === 'doing' && ownerMachineOff(t.owner);
+    sum.appendChild(el('span', 'plan-chip', away ? '机器离线，等它回来' : t.cut && t.status === 'waiting_human' ? '被打断' : (PLAN_STATUS[t.status] || PLAN_STATUS.todo)[0]));
     row.appendChild(sum);
     const body = el('div', 'plan-task-body');
     if (t.brief) body.appendChild(el('div', '', t.brief));

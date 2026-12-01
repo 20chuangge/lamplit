@@ -333,6 +333,7 @@ async function main() {
     await stage('1.5.83: no plain fallback, a moved bot keeps its seat, the machines page', async () => (await import('./smoke-fix-1583.mjs')).fix1583Checks({ check, readText }));
     await stage('1.5.84: the search box also finds what was said', async () => (await import('./smoke-fix-1584.mjs')).fix1584Checks({ check, readText, base, keyDir: keyDir || process.env.ASSIST_DATA_DIR }));
     await stage('1.5.85: going on with what had stopped, a browser address bar on the phone', async () => (await import('./smoke-fix-1585.mjs')).fix1585Checks({ check, readText }));
+    await stage('1.5.86: what using it as a person showed - cards that are done, a group\'s last word, the greeting', async () => (await import('./smoke-fix-1586.mjs')).fix1586Checks({ check, readText }));
     await stage('1.5.67: one rule for every bot - existing, new, on another machine', async () => (await import('./smoke-group-1567.mjs')).allBotsChecks({ check, toolsMod, groupsMod, readText }));
     await stage('1.5.67: bots are told which shell runs their commands; a bash command on Windows is caught before it runs', async () => (await import('./smoke-group-1567.mjs')).shellChecks({ check, toolsMod, groupsMod }));
     await stage('1.5.67: the read guard is off unless the human turns it on', async () => (await import('./smoke-group-1567.mjs')).readGuardDefaultChecks({ check, toolsMod, groupsMod, readText }));
@@ -12099,7 +12100,7 @@ async function scenarioThink1545() {
       queued: [{ machine: '书房电脑', count: 1 }],
     });
     check('T45-15 the daily note: nothing waiting, nothing said; else a short note - the cards (which machine, which bot, what), the work done but not looked at, the messages waiting for a machine that is off',
-      empty === '' && /2 件等你点头，1 件做完了你还没看，1 条消息在排队：/.test(text) /* 1.5.59: the sidebar's words */ && /2 张卡等你点头/.test(text) && /腾讯云 · X 账号管家：发一条帖子/.test(text) && /1 件做完了你还没看/.test(text)
+      empty === '' && /2 件等你点头，1 件做完了你还没看，1 条消息在排队：/.test(text) /* 1.5.59: the sidebar's words */ && /\n- 等你点头：/.test(text) /* 1.5.86: the count once */ && /腾讯云 · X 账号管家：发一条帖子/.test(text) && /1 件做完了你还没看/.test(text)
       && /书房电脑/.test(text) && text.split('\n').length <= 8, text);
     const at = (h, m) => { const d = new Date(2026, 10, 20, h, m); return d.getTime(); };
     check('T45-16 when: on by default at 09:00; not before the time, once a day (a computer that was off says it when it is back the same day), not when switched off',
@@ -12295,7 +12296,7 @@ async function scenarioBlocks1545() {
     await layer.tick();
     const daily = said.filter((x) => x.kind === 'daily').pop();
     check('B45-5 「有什么在等你」 is the main assistant\'s daily trigger on the same layer (once a day, only when something waits)',
-      daily?.botId === 'chief' && /1 张卡等你点头/.test(daily.text), JSON.stringify(daily));
+      daily?.botId === 'chief' && /1 件等你点头/.test(daily.text), JSON.stringify(daily));
     const dailyCount = said.filter((x) => x.kind === 'daily').length;
     clock += 3600 * 1000;
     await layer.tick();

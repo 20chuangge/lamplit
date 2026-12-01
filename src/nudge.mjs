@@ -52,9 +52,10 @@ export function buildNudge({ cards = [], unread = [], queued = [], now = Date.no
   // The same words as the sidebar (1.5.59 beginner test): 「等你」 is a card to answer; finished work is said apart.
   const head = [cards.length ? `${cards.length} 件等你点头` : '', unread.length ? `${unread.length} 件做完了你还没看` : '', waitingMsgs ? `${waitingMsgs} 条消息在排队` : ''].filter(Boolean).join('，');
   const lines = [`${hello}，${head}：`];
-  if (cards.length) lines.push(`- ${cards.length} 张卡等你点头：${some(cards, (c) => `${where(c)}${c.botName || '助手'}：${String(c.what || '一个操作').slice(0, 30)}`)}`);
-  if (unread.length) lines.push(`- ${unread.length} 件做完了你还没看：${some(unread, (u) => `${where(u)}${u.name}${u.what ? `「${String(u.what).slice(0, 30)}」` : ''}`)}`);
-  for (const q of queued.filter((x) => x.count > 0).slice(0, SHOW)) lines.push(`- ${q.count} 条消息在排队，等「${q.machine}」开机`);
+  // 1.5.86: each line names who, not the count again (「1 件做完了你还没看：」 stood twice, one under the other).
+  if (cards.length) lines.push(`- 等你点头：${some(cards, (c) => `${where(c)}${c.botName || '助手'}：${String(c.what || '一个操作').slice(0, 30)}`)}`);
+  if (unread.length) lines.push(`- 做完了还没看：${some(unread, (u) => `${where(u)}${u.name}${u.what ? `「${String(u.what).slice(0, 30)}」` : ''}`)}`);
+  for (const q of queued.filter((x) => x.count > 0).slice(0, SHOW)) lines.push(`- 在排队：${q.count} 条，等「${q.machine}」开机`);
   lines.push('在左边点对应的助手就能看。不想每天收到，可以在「设置 → 主动」里关掉或改时间。');
   return lines.join('\n');
 }

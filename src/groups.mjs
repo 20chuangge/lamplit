@@ -350,6 +350,8 @@ export async function appendGroupMessage(groupId, record = {}) {
     ...(record.turnId ? { turnId: String(record.turnId) } : {}),
     ...(record.planId ? { planId: String(record.planId) } : {}),
     ...(record.to ? { to: String(record.to) } : {}),
+    // The one sentence of a card the human acts on (1.5.86); no other argument of a step is kept in a group.
+    ...(kind === 'tool' && typeof record.args?.reason === 'string' && record.args.reason.trim() ? { args: { reason: record.args.reason.trim().slice(0, 200) } } : {}),
     ...(kind === 'approval' ? Object.fromEntries(APPROVAL_FIELDS.filter((k) => record[k] !== undefined && record[k] !== null).map((k) => [k, String(record[k]).slice(0, 2000)])) : {}),
   };
   await appendJsonl(groupMessagesFile(groupId), message);
@@ -368,6 +370,7 @@ export function publicGroupMessage(message) {
     ...(message.status !== undefined ? { status: message.status } : {}),
     ...(message.planId ? { planId: message.planId } : {}),
     ...(message.to ? { to: message.to } : {}),
+    ...(message.kind === 'tool' && message.args && typeof message.args.reason === 'string' ? { args: { reason: message.args.reason } } : {}),
     ...(message.kind === 'approval' ? Object.fromEntries(APPROVAL_FIELDS.filter((k) => message[k] !== undefined).map((k) => [k, message[k]])) : {}),
   };
 }

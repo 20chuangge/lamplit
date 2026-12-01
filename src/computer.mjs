@@ -113,6 +113,8 @@ function displayAvailable() {
  * Capture the whole screen into `target` (png). Returns {ok, tool} or {ok:false, reason}.
  * Linux order matters: grim (Wayland) → gnome-screenshot → scrot → import (X11).
  */
+export const SCREEN_NOT_SEEN = '这台电脑的屏幕现在截不到：可能锁屏了、屏幕关着，或者正被别的程序独占。解锁电脑、点亮屏幕后再试一次。';
+
 export async function captureScreen(target) {
   await fsp.mkdir(path.dirname(target), { recursive: true });
   if (process.platform === 'win32' && !displayAvailable()) {
@@ -129,7 +131,9 @@ export async function captureScreen(target) {
     ].join(' ');
     const ps = await run('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { timeoutMs: 15000 });
     if (ps.code === 0 && fs.existsSync(target)) return { ok: true, tool: 'powershell' };
-    return { ok: false, reason: (ps.stderr || ps.stdout || 'powershell capture failed').trim().slice(0, 300) };
+    // 1.5.86: what the human reads is a sentence. The reason was PowerShell's own error text - on a Chinese Windows
+    // unreadable bytes, with the path of the data folder in it - shown full screen where the screen should be.
+    return { ok: false, reason: SCREEN_NOT_SEEN, detail: (ps.stderr || ps.stdout || 'powershell capture failed').trim().slice(0, 300) };
   }
 
   if (!displayAvailable()) {

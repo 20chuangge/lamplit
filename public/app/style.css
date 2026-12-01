@@ -3627,6 +3627,11 @@ html[lang="en"] .plan-sum-part + .plan-sum-part::before { content: ', '; }
 
 /* --- 1.5.43: 「全部机器」's sidebar - 最近, one foldable section per machine, search --- */
 .roster-search { padding: 4px 10px 8px; }
+/* 1.5.86: which one an answered card was */
+.approval-what { margin-top: 2px; color: var(--text); font-size: var(--t-sm); overflow-wrap: anywhere; }
+/* 1.5.86: a takeover card the human has answered */
+.takeover-card.settled { opacity: .72; }
+.takeover-card.settled .takeover-title { color: var(--dim); font-weight: 550; }
 /* 1.5.84: what was said, under the search box */
 .said-hits { padding: 0 8px 8px; display: flex; flex-direction: column; gap: 2px; }
 .said-head, .said-note { padding: 6px 6px 4px; color: var(--dim); font-size: var(--t-xs); }

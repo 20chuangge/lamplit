@@ -650,9 +650,50 @@ function loginCardSaved(entries, name, askedAt) {
   return (entries || []).some((e) => e.name === name && !(asked && Date.parse(e.updatedAt || '') < asked));
 }
 
+/**
+ * The three states of a card that asks for a secret (1.5.92): the offer (「填写」 / 「不用」), the form, and
+ * saved (with 「重新填写」). The human, 12-02: 「可以给个用户建议，用户同意弹出表单给用户填写」 - the bot proposes
+ * by itself and one tap opens the form; nothing is typed before they agree.
+ */
+function secretCardParts(card, { savedText, declineText }) {
+  const ask = el('div', 'btn-row login-ask');
+  const open = el('button', 'btn primary', '填写');
+  open.type = 'button';
+  const no = el('button', 'btn', '不用');
+  no.type = 'button';
+  ask.appendChild(open);
+  ask.appendChild(no);
+  const form = el('div', 'login-form');
+  form.hidden = true;
+  const saved = el('div', 'login-saved');
+  saved.hidden = true;
+  saved.appendChild(el('span', '', savedText));
+  const again = el('button', 'link-btn', '重新填写');
+  again.type = 'button';
+  saved.appendChild(again);
+  const show = (which) => { ask.hidden = which !== 'ask'; form.hidden = which !== 'form'; saved.hidden = which !== 'saved'; };
+  const openForm = () => { show('form'); form.querySelector('input')?.focus(); };
+  open.addEventListener('click', openForm);
+  again.addEventListener('click', openForm);
+  no.addEventListener('click', async () => {
+    no.disabled = true;
+    try { $('composer').value = declineText; await send(); ask.hidden = true; card.appendChild(el('div', 'row-note', '你选了不填。')); } catch { no.disabled = false; }
+  });
+  card.appendChild(ask);
+  card.appendChild(form);
+  card.appendChild(saved);
+  return { form, show };
+}
+/** What it is for, in the bot's one sentence - unless that only repeats the name or the address. */
+function loginCardWhy(args, name) {
+  const why = String(args.reason || '').trim();
+  return why && why !== name && why !== String(args.site || '') && why !== String(args.name || '') ? why : '';
+}
+
 /** The bot asked for a login: a form whose values go to the vault, never the chat. */
 function loginCard(item) {
   const args = safeArgs(item.args) || {};
+  if (args.service_kind === 'image' || args.service_kind === 'video') return serviceKeyCard(item, args);
   const name = String(args.name || '这个网站');
   const fields = (Array.isArray(args.fields) && args.fields.length ? args.fields : ['账号', '密码']).map(String);
   const machine = loginCardMachine(item); // '' = this machine
@@ -660,10 +701,10 @@ function loginCard(item) {
   const card = el('div', 'takeover-card login-card');
   card.appendChild(el('div', 'takeover-title', `登录「${name}」`));
   if (args.site) card.appendChild(el('div', 'row-note', hostOfUrl(args.site)));
-  const done = () => {
-    card.querySelectorAll('input, .btn-row').forEach((n) => n.remove());
-    card.appendChild(el('div', 'login-saved', '✓ 已存进保险箱，助手会用它登录'));
-  };
+  const why = loginCardWhy(args, name);
+  if (why) card.appendChild(el('div', 'takeover-reason', why));
+  const { form, show } = secretCardParts(card, { savedText: '✓ 已存进保险箱，助手会用它登录', declineText: `先不填「${name}」的登录信息。换个不需要它的办法；没有别的办法就停下来告诉我` });
+  const done = () => show('saved');
   const inputs = fields.map((label) => {
     const input = document.createElement('input');
     input.className = 'field';
@@ -671,7 +712,7 @@ function loginCard(item) {
     input.dataset.label = label;
     input.autocomplete = 'off';
     if (isSecretLabel(label)) { input.type = 'password'; input.autocomplete = 'new-password'; }
-    card.appendChild(input);
+    form.appendChild(input);
     return input;
   });
   const row = el('div', 'btn-row');
@@ -691,21 +732,96 @@ function loginCard(item) {
       input.value = `已把「${name}」的登录信息存进保险箱，继续`;
       await send();
     } catch (err) {
-      save.disabled = false;
       toast(`保存失败：${err.message}`, true);
     }
+    save.disabled = false;
   });
   const self = el('button', 'btn', '我自己接管屏幕登录');
   self.type = 'button';
   self.addEventListener('click', () => popupTakeover());
   row.appendChild(save);
   row.appendChild(self);
-  card.appendChild(row);
+  form.appendChild(row);
   card.appendChild(el('div', 'row-note', machine ? '填的内容加密存在这个助手所在的那台机器上，不会出现在聊天里，也不会发给 AI 模型。' : '填的内容加密存在这台机器上，不会出现在聊天里，也不会发给 AI 模型。'));
   // Already saved since the bot asked (after a reload): show that instead of the form. Where the bot reads it.
   const check = (entries) => { if (loginCardSaved(entries, name, item.ts)) done(); };
   if (machine) api(vaultUrl).then((r) => check(r.entries)).catch(() => {});
   else if (state.vault) check(state.vault); else loadVault().then(check).catch(() => {});
+  return card;
+}
+
+/** Is the service a key card asks for the one that is set, with a key, and on the model asked for? */
+function serviceKeySet(view, service, model) {
+  return Boolean(view && view.hasKey && view.service === service && (!model || view.model === model));
+}
+/**
+ * The bot asked for the key of the picture / video service (1.5.92). It is saved as the setting of the
+ * machine that bot works on (设置 → 图片 / 视频服务), where its tools use it - not in the vault, whose
+ * values no tool can read. 12-02: a key filled into the vault three times never made one clip.
+ */
+function serviceKeyCard(item, args) {
+  const kind = args.service_kind;
+  const made = kind === 'video' ? '视频' : '图片';
+  const machine = loginCardMachine(item); // '' = this machine
+  const mediaUrl = machine ? `/api/peers/${encodeURIComponent(machine)}/media` : '/api/media';
+  let label = String(args.service || '');
+  let sameWithKey = false; // the service asked for is the one set: an empty key keeps the one there
+  const card = el('div', 'takeover-card login-card');
+  const title = el('div', 'takeover-title', `${made}服务「${label}」的密钥`);
+  card.appendChild(title);
+  const why = loginCardWhy(args, label);
+  if (why) card.appendChild(el('div', 'takeover-reason', why));
+  const now = el('div', 'row-note', '');
+  card.appendChild(now);
+  const { form, show } = secretCardParts(card, { savedText: `✓ 已设成${made}服务，助手做${made}时会用它`, declineText: `先不填「${label}」的密钥。用现在设好的服务做，或者停下来告诉我` });
+  const model = document.createElement('input');
+  model.className = 'field';
+  model.placeholder = '模型';
+  model.autocomplete = 'off';
+  model.value = String(args.model || '');
+  const key = document.createElement('input');
+  key.className = 'field';
+  key.type = 'password';
+  key.placeholder = 'API Key';
+  key.autocomplete = 'new-password';
+  form.appendChild(model);
+  form.appendChild(key);
+  const row = el('div', 'btn-row');
+  const save = el('button', 'btn primary', '保存并继续');
+  save.type = 'button';
+  save.addEventListener('click', async () => {
+    const body = { model: model.value.trim() };
+    if (key.value.trim()) Object.assign(body, { service: String(args.service || ''), baseUrl: '', apiKey: key.value.trim() });
+    else if (!sameWithKey) { toast('先填写密钥', true); return; }
+    save.disabled = true;
+    try {
+      await api(`${mediaUrl}/${kind}`, { method: 'PUT', body });
+      key.value = '';
+      show('saved');
+      now.textContent = `现在用的是：${label} · ${body.model}`;
+      sameWithKey = true;
+      $('composer').value = `已把「${label}」设成${made}服务，继续`;
+      await send();
+    } catch (err) {
+      toast(`保存失败：${err.message}`, true);
+    }
+    save.disabled = false;
+  });
+  row.appendChild(save);
+  form.appendChild(row);
+  card.appendChild(el('div', 'row-note', machine ? `密钥存进这个助手所在那台机器的${made}服务设置，会替换那里现在用的服务；不会出现在聊天里，也不会发给 AI 模型。` : `密钥存进这台机器的${made}服务设置，会替换现在用的服务；不会出现在聊天里，也不会发给 AI 模型。`));
+  api(mediaUrl).then((all) => {
+    const view = all && all[kind];
+    if (!view) return;
+    const named = (id) => String(((view.services || []).find((s) => s.id === id) || {}).label || id || '').split(/[（(]/)[0].trim();
+    label = named(args.service) || label;
+    title.textContent = `${made}服务「${label}」的密钥`;
+    now.textContent = view.available ? `现在用的是：${named(view.service)} · ${view.model}` : `现在还没有设${made}服务`;
+    if (!model.value) model.value = String(((view.services || []).find((s) => s.id === args.service) || {}).model || '');
+    sameWithKey = Boolean(view.hasKey && view.service === args.service);
+    if (sameWithKey) key.placeholder = 'API Key（留空 = 沿用现在的）';
+    if (serviceKeySet(view, args.service, String(args.model || ''))) show('saved');
+  }).catch(() => {});
   return card;
 }
 

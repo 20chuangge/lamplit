@@ -204,6 +204,7 @@ const TAKEOVER_RULES = [
   'The human can watch your desktop live and take it over from this app (right panel -> 电脑 -> 接管桌面). That is how they log in, type passwords, scan QR codes, pass CAPTCHAs or pay.',
   '- When a site needs any of those: open the page in your own browser (browser_open), then call request_takeover with one short sentence saying exactly what they should do. Your turn ends there; you continue when they say so.',
   '- Logins: first call vault_list. If the site is there, fill the fields with browser_fill_secret (you never see the values). If not, call request_login - a secure form saves what the human types into the vault.',
+  '- Any secret you need from the human (a password, an API key, a token): call request_login yourself, at once - the card proposes it and they agree with one tap. Never ask them to paste a secret into the chat or to save it in a file, and do not build a form page of your own. What sits in the vault can only be filled into its site\'s page; a key you would have to read to call an API yourself cannot come through it - say so plainly instead of asking for it in the chat.',
   '- QR codes, SMS or e-mail codes, CAPTCHA and payment: use request_takeover.',
   '- Do it the moment you hit the login page (a browser result with loginWall says so): call request_takeover then and wait. Never end your turn with a report that a site needs a login - the human would only learn it later. Several sites behind logins: one at a time, the next after they finish the first.',
   '- Only request_takeover puts the 接管屏幕 button in the chat: always call it, never just write "点下面的「接管屏幕」" yourself.',
@@ -361,6 +362,36 @@ const CALL_OFF = /先?别(发|做|弄|管|传)|不(用|要|必)再?(发|做|弄|
 const KEEP_GOING = /不要停|别停|不用停|继续/;
 export function calledOffByHuman(task) {
   return (task?.said || []).some((s) => { const t = String(s?.text || '').trim(); return CALL_OFF.test(t) && !KEEP_GOING.test(t); });
+}
+
+/**
+ * What the chat says with a login card (1.5.92): what is needed and for what, and that the card is an offer -
+ * 「填写」 opens the form, 「不用」 declines. A service key says where it goes (the picture / video setting,
+ * not the vault). -> {summary, text}
+ */
+export function loginAskLines(a) {
+  const why = String(a?.reason || '').trim().replace(/[。.!！]+$/, '');
+  const isKey = a?.service_kind === 'image' || a?.service_kind === 'video';
+  if (isKey) {
+    const what = serviceName(a.service_kind, a?.service) || '这个服务';
+    const made = a.service_kind === 'video' ? '视频' : '图片';
+    return {
+      summary: `等你填写「${what}」的密钥`,
+      text: `需要「${what}」的密钥，用来做${made}${why ? `：${why}` : ''}。\n\n点下面卡片里的「填写」打开表单，密钥直接存进这台机器的${made}服务设置，我看不到；不想填就点「不用」。`,
+    };
+  }
+  const what = String(a?.name || '').trim() || '这个网站';
+  return {
+    summary: `等你填写「${what}」的登录信息`,
+    text: `需要「${what}」的登录信息${why ? `：${why}` : ''}。\n\n点下面卡片里的「填写」打开表单，内容会加密存进这台机器的保险箱，我看不到；不想填就点「不用」。`,
+  };
+}
+/** What a login card in a group needs besides its one sentence: never a value. */
+export function loginCardArgs(a) {
+  const out = {};
+  for (const k of ['name', 'site', 'service_kind', 'service', 'model']) if (a?.[k]) out[k] = String(a[k]).slice(0, 300);
+  if (Array.isArray(a?.fields) && a.fields.length) out.fields = a.fields.map(String).slice(0, 6);
+  return out;
 }
 
 /** What a group is told when a member's machine dropped while it worked (1.5.90): the fact, and nothing to do. */
@@ -618,6 +649,7 @@ export const NOTHING_NEW = /^[「"]?(没有变化|无变化|NO_CHANGE)[」"]?[�
 const LIMIT_CONTINUATIONS = 6;
 import { isRequestable, toolLabel, toolWords, toolsForText, abilitySummary } from './abilities.mjs';
 import { stepWords, alreadySent } from './carryover.mjs';
+import { serviceName } from './media.mjs';
 import { createPlaybooks, buildPlaybooks, playbookNote, placeOf, appPlace } from './playbooks.mjs';
 
 /**
@@ -1890,6 +1922,24 @@ export class AgentRuntime {
    * logged in here (set by the server: [{id, label, model}]). Big programming
    * work is cheaper there than on the chat model's API.
    */
+  /**
+   * Which service and model make pictures and videos on this machine (1.5.92; set by the server as
+   * mediaNow() -> {image, video: {name, model} | null}). 12-02: asked to use one model, a bot made the
+   * clip with the one that was set - it could not see what was set, nor change it - and then asked
+   * for the key in the chat.
+   */
+  mediaLines(bot) {
+    const now = typeof this.mediaNow === 'function' ? this.mediaNow() : null;
+    const kinds = [['image', 'image_generate', 'Pictures'], ['video', 'video_generate', 'Videos']].filter(([, tool]) => this.registry.isGranted?.(bot, tool));
+    if (!now || !kinds.length) return [];
+    return [
+      '## Making pictures and videos: what is set on this machine',
+      ...kinds.map(([kind, tool, label]) => `${label} (${tool}): ${now[kind] ? `${now[kind].name}, model ${now[kind].model}` : 'no service set yet'}.`),
+      'The tools use exactly that; you cannot change the setting. When the human names a model or service (「用 Grok 做」) that is not the one set: another model of the same service goes in the tool\'s model argument; a different service needs its key - say in one line which one is set, and call request_login with service_kind, service and model so they can give it on a card. Do not make it with the one set instead without saying so, and do not ask for the key in the chat.',
+      '',
+    ];
+  }
+
   subscriptionCodingLines(bot) {
     const ready = this.cliReady || [];
     if (!ready.length || !this.registry.isGranted?.(bot, 'cli_agent_run')) return [];
@@ -1985,6 +2035,7 @@ export class AgentRuntime {
         '',
       ]),
       ...this.subscriptionCodingLines(bot),
+      ...this.mediaLines(bot),
       '## One shared computer',
       `Every bot sees the same workspace directory: ${this.config.workspaceDir || 'workspace/'}.`,
       'A file you write is immediately visible to every other bot and to the human. Anything outside that directory is somebody else\'s data and needs a human approval.',
@@ -2747,10 +2798,10 @@ export class AgentRuntime {
           // Handing the screen to the human ends the turn: nothing to do until
           // they finish (they press "我弄好了，继续" in the card).
           if (call.name === 'request_login' && outcome?.ok !== false) {
-            const what = String((call.arguments || call.args || {}).name || '').trim() || '这个网站';
-            summary = `等你填写「${what}」的登录信息`;
+            const said = loginAskLines(call.arguments || call.args || {});
+            summary = said.summary;
             waitingFor = 'login';
-            await this.streamText(baseEvent, bot, turnId, `需要「${what}」的登录信息。\n\n在下面的表单里填写，内容会加密存进这台机器的保险箱，我看不到；填好后点「保存并继续」。`);
+            await this.streamText(baseEvent, bot, turnId, said.text);
             finished = true;
             break;
           }
@@ -4805,6 +4856,8 @@ export class AgentRuntime {
       // 1.5.86: the two cards the human acts on keep their one sentence (what to do on the screen, what to log in to).
       // In a group the card said 「完成这一步」 and the sentence came in a bubble under it.
       const ask = name === 'request_takeover' || name === 'request_login' ? { args: { reason: String(args?.reason || args?.site || args?.name || '').slice(0, 200) } } : {};
+      // 1.5.92: the login card in a group knows what it asks for (it had the one sentence only, and drew 「这个网站」).
+      if (name === 'request_login') Object.assign(ask.args, loginCardArgs(args));
       await this.recordGroupMessage(ctx.group.id, { kind: 'tool', from: bot.id, name, turnId, ...ask });
     }
     await audit({

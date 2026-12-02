@@ -548,7 +548,8 @@ export async function chatScrollChecks({ check, readText }) {
   check('F63-7e the same for a group on screen, and a picture or video that loads later keeps a reader at the bottom at the bottom',
     /if \(cached && messagesEl\.dataset\.shown !== `group:\$\{groupId\}`\)/.test(groupsJs)
     && /for \(const type of \['load', 'loadedmetadata'\]\) messagesEl\?\.addEventListener\(type, \(\) => \{ if \(chatStick\) jumpChat\(messagesEl\.scrollHeight\); \}, true\);/.test(bots)
-    && /messagesEl\?\.addEventListener\('scroll', \(\) => \{ chatStick = nearBottom\(\); \}/.test(bots));
+    // 1.5.92: at the bottom is still at the bottom; off it only by the reader's own hand (FOLLOW92-4).
+    && /if \(nearBottom\(\)\) chatStick = true;/.test(bots));
 }
 
 // --- 8. the 任务 panel follows a chat on another machine (1.5.63) --------------------------------------------

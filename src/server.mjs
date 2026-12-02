@@ -615,6 +615,12 @@ export async function createAssistant({ port = DEFAULT_PORT, host = HOST } = {})
   };
   refs.getVision = () => visionModule.resolveVision(state.vision, { settings: state.settings, chatKey: state.apiKey, voice: state.voice });
   refs.getMedia = (kind) => mediaModule.resolveMedia(state.media, kind, { voice: state.voice });
+  // 1.5.92: the bots are told which service and model make pictures and videos here (never the key).
+  runtime.mediaNow = () => Object.fromEntries(['image', 'video'].map((kind) => {
+    const s = refs.getMedia(kind);
+    const preset = s ? (kind === 'image' ? mediaModule.IMAGE_SERVICES : mediaModule.VIDEO_SERVICES).find((x) => x.id === s.service) : null;
+    return [kind, s ? { name: mediaModule.shortServiceName(preset || { id: s.service }), model: s.model } : null];
+  }));
 
   // Videos finish in the background. 1.5.67 (11-24, TikTok: after its 15 s cut, four more turns, one per clip,
   // each told 「告诉用户」): the bot hears - into its running turn, or one turn once every clip of that request is
@@ -5460,6 +5466,35 @@ function farRoutine(r, machine) {
   };
 }
 const farBriefing = (b) => ({ enabled: Boolean(b?.enabled), time: farStr(b?.time || '08:30', 5), feishu: Boolean(b?.feishu), lastRun: b?.lastRun ? farStr(b.lastRun, 40) : null, lastStatus: b?.lastStatus ? farStr(b.lastStatus, 40) : null, nextRun: b?.nextRun ? farStr(b.nextRun, 40) : null, routineId: b?.routineId ? farStr(b.routineId, 80) : null });
+
+// --- the service-key card of a bot on another machine (1.5.92) --------------------
+//   GET /api/peers/:m/media               -> {image, video: {available, service, model, hasKey, services:[{id, label, model}]}}
+//   PUT /api/peers/:m/media/(image|video) {service?, baseUrl?, model?, apiKey?} -> the same view, saved THERE
+// The key of the picture / video service a bot there asked for: it is that machine's setting. It passes
+// through once and is neither kept nor written down here: the record has the service and the model.
+const farMediaView = (v) => ({
+  available: Boolean(v?.available), service: farStr(v?.service, 40), model: farStr(v?.model, 200), hasKey: Boolean(v?.hasKey),
+  services: (Array.isArray(v?.services) ? v.services : []).slice(0, 40).map((s) => ({ id: farStr(s?.id, 40), label: farStr(s?.label, 120), model: farStr(s?.model, 200) })),
+});
+const farMedia = (out) => ({ image: farMediaView(out?.image), video: farMediaView(out?.video) });
+
+route('GET', /^\/api\/peers\/(?<machine>[^/]+)\/media$/, async (req, _res, { params, state }) => {
+  const peer = peerOnly(req, state, params);
+  let out;
+  try { out = await passOn(state, peer, 'GET', '/api/media', { timeoutMs: 10000 }); } catch (err) { throw peerFailure(err, peer); }
+  if (!out?.image || !out?.video) throw httpError(502, 'PEER_BAD_ANSWER', `「${peer.name}」没有回它的图片和视频服务`);
+  return farMedia(out);
+});
+
+route('PUT', /^\/api\/peers\/(?<machine>[^/]+)\/media\/(?<kind>image|video)$/, async (req, _res, { params, body, state }) => {
+  const peer = peerOnly(req, state, params);
+  const fields = pickFields(body, ['service', 'baseUrl', 'model', 'apiKey']);
+  if (!Object.keys(fields).length) throw httpError(400, 'SETTINGS_EMPTY', 'body needs {service?, baseUrl?, model?, apiKey?}');
+  let out;
+  try { out = await passOn(state, peer, 'PUT', `/api/media/${params.kind}`, { body: fields }); } catch (err) { throw peerFailure(err, peer); }
+  await audit({ kind: 'peer.media', machine: peer.name, action: 'save', what: params.kind, service: farStr(fields.service, 40) || null, model: farStr(fields.model, 200) || null, key: fields.apiKey !== undefined });
+  return farMedia(out);
+});
 
 // --- the login form of a bot on another machine (1.5.91) -------------------------
 //   GET  /api/peers/:m/vault -> {entries:[{name, site, fields:[labels], updatedAt}]}   never values

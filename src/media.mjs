@@ -70,6 +70,14 @@ export const VIDEO_SERVICES = [
     .map(([kind, name]) => ({ id: `custom-${kind}`, label: `自定义地址和模型（接口格式同 ${name}）`, kind, baseUrl: '', model: '', models: [], keyUrl: '' })),
 ];
 
+/** 「OpenRouter」 from 「OpenRouter（Veo / …）」: the name a person would say (1.5.92). */
+export const shortServiceName = (svc) => String(svc?.label || svc?.id || '').split(/[（(]/)[0].trim() || String(svc?.id || '');
+/** The same from a kind and an id; '' when there is no such service. */
+export function serviceName(kind, id) {
+  const svc = (kind === 'image' ? IMAGE_SERVICES : VIDEO_SERVICES).find((s) => s.id === String(id || ''));
+  return svc ? shortServiceName(svc) : '';
+}
+
 function mediaError(status, code, message) {
   const err = new Error(message);
   err.status = status;

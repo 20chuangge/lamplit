@@ -736,7 +736,27 @@ function restoreChatPlace(place, key) {
   if (!place.same || place.atBottom) scrollToBottom(true);
   else jumpChat(place.top);
 }
-messagesEl?.addEventListener('scroll', () => { chatStick = nearBottom(); }, { passive: true });
+/*
+ * 1.5.92: only the reader's own hand takes them off the bottom. The human, 12-02: 「一出图或视频他就在最上面，
+ * 还需要再往下才可以」. A picture or a video that loads makes the list taller; when that happened between the
+ * page's jump to the bottom and the scroll event of that jump, the event found the reader "not at the bottom",
+ * took it for their doing, and nothing followed the reply down any more. Now a scroll counts as theirs only
+ * with a wheel, a finger, a key or the scroll bar shortly before it (or while such scrolling still glides).
+ */
+let chatHandAt = 0; // when the reader last moved the list themselves
+const CHAT_HAND_MS = 1000;
+function readerScrolled(now, handAt) { return now - handAt < CHAT_HAND_MS; }
+const chatHand = () => { chatHandAt = Date.now(); };
+for (const type of ['wheel', 'touchstart', 'touchmove']) messagesEl?.addEventListener(type, chatHand, { passive: true });
+messagesEl?.addEventListener('pointerdown', (event) => { if (event.target === messagesEl) chatHand(); }, { passive: true }); // the scroll bar
+document.addEventListener('keydown', (event) => { if (/^(PageUp|PageDown|ArrowUp|ArrowDown|Home|End| )$/.test(event.key) && !/^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName || '')) chatHand(); }, true);
+messagesEl?.addEventListener('scroll', () => {
+  const now = Date.now();
+  if (nearBottom()) chatStick = true;
+  else if (readerScrolled(now, chatHandAt)) { chatStick = false; chatHandAt = now; } // a glide after the finger left goes on being theirs
+}, { passive: true });
+// Anything that makes a reply taller after it was drawn (a player, a late card, a font): still at the bottom if the reader was.
+const chatGrowth = typeof ResizeObserver === 'function' && messagesEl ? new ResizeObserver(() => { if (chatStick) jumpChat(messagesEl.scrollHeight); }) : null;
 /*
  * 到最新的消息 (1.5.91): a long chat had no way down but the wheel. A round button at the foot of the
  * messages, there only when the reader is more than about a screen up; it counts the replies that came
@@ -751,14 +771,20 @@ function chatGap() { return messagesEl.scrollHeight - messagesEl.scrollTop - mes
 function farFromBottom(gap, height) { return gap > Math.max(400, height); }
 /** The replies in a list after a time (what the reader has not seen): not their own lines, not tool steps. */
 function repliesAfter(list, ts, group) {
+  if (!ts) return 0; // no time to count from: nothing is called new
   return (list || []).filter((m) => m && String(m.ts || '') > String(ts || '') && (group ? m.from !== 'user' && (m.kind || 'message') === 'message' : m.role === 'assistant')).length;
+}
+/** The time of the last line that has one (a status line carries none). */
+function lastTimeIn(list) {
+  for (let i = (list || []).length - 1; i >= 0; i -= 1) if (list[i] && list[i].ts) return String(list[i].ts);
+  return '';
 }
 function refreshJump() {
   if (!jumpBtn) return;
   const key = messagesEl.dataset.shown || '';
   const list = (isGroupMode() ? state.groupMessages : state.messages) || [];
   if (nearBottom()) { jumpBase = null; jumpLive = 0; }
-  else if (!jumpBase || jumpBase.key !== key) { jumpBase = { key, ts: String(list.length ? list[list.length - 1].ts || '' : '') }; jumpLive = 0; }
+  else if (!jumpBase || jumpBase.key !== key) { jumpBase = { key, ts: lastTimeIn(list) }; jumpLive = 0; }
   jumpBtn.hidden = !farFromBottom(chatGap(), messagesEl.clientHeight);
   const fresh = jumpBase ? repliesAfter(list, jumpBase.ts, isGroupMode()) + jumpLive : 0;
   const count = $('jump-count');
@@ -782,6 +808,7 @@ if (messagesEl && typeof MutationObserver === 'function') {
     // Drawn again (rows taken away): the list the page keeps has them now. Else: a reply drawn as it arrives.
     if (records.some((r) => [...r.removedNodes].some((n) => isRow(n, '.row:not(.typing-row)')))) jumpLive = 0;
     else if (jumpBase) for (const r of records) for (const n of r.addedNodes) if (isRow(n, JUMP_REPLY)) jumpLive += 1;
+    if (chatGrowth) for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1) chatGrowth.observe(n);
     refreshJumpSoon();
   }).observe(messagesEl, { childList: true });
 }

@@ -28,6 +28,16 @@ import { describeImage, imageMime } from './vision.mjs';
 import { noteUsage } from './usage.mjs';
 import { fitForVision } from './imagefit.mjs';
 import { generateImages, generateVideo, submitVideo } from './media.mjs';
+import { IMAGE_SERVICES, VIDEO_SERVICES, shortServiceName } from './media.mjs';
+
+/** The services a key card may name (1.5.92): the ones with an address of their own. */
+const serviceIds = (list) => list.filter((s) => !s.id.startsWith('custom')).map((s) => s.id).join(', ');
+const MODEL_ARG = 'Another model of the SAME service that is set (optional; default: the model set). A model of a different service needs that service\'s key: request_login.';
+/** The service that is set, with another of its models when the bot names one (the same key). */
+export function modelOfSameService(service, model) {
+  const want = String(model || '').trim().slice(0, 200);
+  return service && want && want !== service.model ? { ...service, model: want, imageModel: undefined } : service;
+}
 
 // Bot-to-bot hand-offs (bot_message): how deep a chain may go (chief -> director
 // -> writer -> ...), and how many hand-offs one task may make in total.
@@ -470,21 +480,35 @@ export function createRegistry(deps) {
   add({
     name: 'request_login',
     description:
-      'Ask the human for a login you do not have yet. The chat shows a secure form; what they type goes straight into this machine\'s vault - you never see it. Use it when a site needs a username and password and vault_list has no entry for it. Your turn ends; when they reply, use browser_fill_secret with the entry name. For QR codes, SMS codes, CAPTCHA or payment use request_takeover instead.',
+      'Ask the human for a secret you do not have: a site login, or the key of the service that makes pictures / videos. The chat shows a card that says what you need and why; when they agree it opens a secure form - you never see what they type. Call it yourself as soon as you need one: do not wait to be asked, and never ask them to paste a password, key or token into the chat or to put it in a file. (1) A site login: name, site, fields - saved in this machine\'s vault; afterwards use browser_fill_secret with the entry name. A vault value can only be filled into that site\'s page: it cannot be read, so it is no use for calling an API yourself. (2) The key of the picture / video service (what image_generate / video_generate use): service_kind, service and the model wanted - saved as this machine\'s picture / video service and used by those tools from then on; it takes the place of the service set now. Always give reason: one short sentence on what it is for. Your turn ends; go on when they reply. For QR codes, SMS codes, CAPTCHA or payment use request_takeover instead.',
     risk: RISK.LOW,
     parameters: {
       type: 'object',
       properties: {
-        name: { type: 'string', description: 'Short name for the vault entry, e.g. "京东".' },
-        site: { type: 'string', description: 'The login page URL.' },
-        fields: { type: 'array', items: { type: 'string' }, description: 'Field labels to ask for (default ["账号", "密码"]).' },
+        name: { type: 'string', description: 'A site login: short name for the vault entry, e.g. "京东".' },
+        site: { type: 'string', description: 'A site login: the login page URL.' },
+        fields: { type: 'array', items: { type: 'string' }, description: 'A site login: field labels to ask for (default ["账号", "密码"]).' },
+        reason: { type: 'string', description: 'One short sentence for the human: what you need it for.' },
+        service_kind: { type: 'string', enum: ['image', 'video'], description: 'A service key: which kind of making it is for.' },
+        service: { type: 'string', description: `A service key: the service. image: ${serviceIds(IMAGE_SERVICES)}. video: ${serviceIds(VIDEO_SERVICES)}.` },
+        model: { type: 'string', description: 'A service key: the model to use there (default: the service\'s own).' },
       },
-      required: ['name'],
       additionalProperties: false,
     },
     async run(args) {
+      const reason = String(args?.reason || '').trim().slice(0, 200);
+      if (args?.service_kind || args?.service) {
+        const kind = args.service_kind === 'image' || args.service_kind === 'video' ? args.service_kind : '';
+        const list = kind === 'image' ? IMAGE_SERVICES : VIDEO_SERVICES;
+        const svc = kind ? list.find((s) => s.id === String(args.service || '') && !s.id.startsWith('custom')) : null;
+        if (!svc) throw toolError('BAD_SERVICE', `service_kind is "image" or "video", and service one of - image: ${serviceIds(IMAGE_SERVICES)}; video: ${serviceIds(VIDEO_SERVICES)}. A service at an address of the human's own is set by them in 设置, not here.`);
+        const now = typeof deps.getMedia === 'function' ? deps.getMedia(kind) : null;
+        return { waiting: true, serviceKind: kind, service: svc.id, name: shortServiceName(svc), model: String(args.model || svc.model).trim().slice(0, 200), fields: ['API Key'], reason, replaces: now ? { service: now.service, model: now.model } : null };
+      }
+      const name = String(args?.name || '').trim().slice(0, 60);
+      if (!name) throw toolError('BAD_ARGS', 'a site login needs name (a service key needs service_kind and service)');
       const fields = (Array.isArray(args?.fields) && args.fields.length ? args.fields : ['账号', '密码']).map(String).slice(0, 6);
-      return { waiting: true, name: String(args?.name || '').slice(0, 60), site: String(args?.site || '').slice(0, 300), fields };
+      return { waiting: true, name, site: String(args?.site || '').slice(0, 300), fields, reason };
     },
   });
 
@@ -626,13 +650,14 @@ export function createRegistry(deps) {
         prompt: { type: 'string', description: 'What to draw, in detail.' },
         size: { type: 'string', enum: ['1024x1024', '960x1280', '768x1024', '720x1280', '1280x720', '1024x768'], description: 'Width x height (default 1024x1024; 720x1280 for phone-screen portrait, 1280x720 for landscape).' },
         count: { type: 'number', description: 'How many (1-4, default 1).' },
+        model: { type: 'string', description: MODEL_ARG },
         negativePrompt: { type: 'string', description: 'What to avoid (optional).' },
       },
       required: ['prompt'],
       additionalProperties: false,
     },
     async run(args, ctx) {
-      const service = typeof deps.getMedia === 'function' ? deps.getMedia('image') : null;
+      const service = modelOfSameService(typeof deps.getMedia === 'function' ? deps.getMedia('image') : null, args?.model);
       try {
         const out = await generateImages(service, args || {}, { workspaceDir: ctx.workspaceDir });
         return { paths: out.paths, model: out.model, seconds: Math.round(out.latencyMs / 1000), note: 'Mention each path in your reply so the human sees the images.' };
@@ -653,12 +678,13 @@ export function createRegistry(deps) {
         prompt: { type: 'string', description: 'What happens in the clip: subject, action, camera movement, style.' },
         image: { type: 'string', description: 'Optional workspace image to animate (first frame), e.g. generated/2026-11-08/image-x.png.' },
         size: { type: 'string', enum: ['1280x720', '720x1280', '960x960'], description: 'Default 1280x720 (landscape).' },
+        model: { type: 'string', description: MODEL_ARG },
       },
       required: ['prompt'],
       additionalProperties: false,
     },
     async run(args, ctx) {
-      const service = typeof deps.getMedia === 'function' ? deps.getMedia('video') : null;
+      const service = modelOfSameService(typeof deps.getMedia === 'function' ? deps.getMedia('video') : null, args?.model);
       let imageDataUrl = '';
       if (args?.image) {
         const r = resolvePath(ctx.workspaceDir, args.image);

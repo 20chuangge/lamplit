@@ -2998,6 +2998,10 @@
   .vault-add summary { cursor: pointer; color: var(--muted); margin: 6px 0; }
   .login-card .field { margin: 6px 0; }
   .login-saved { color: var(--ok-text); margin: 6px 0; }
+  /* 1.5.92: the card is an offer first; its parts take turns (a row's own display must not show a hidden one). */
+  .login-card [hidden] { display: none !important; }
+  .login-saved .link-btn { margin-left: 10px; }
+  .login-form .btn-row { margin-top: 6px; }
 
   /* activity log -------------------------------------------------------- */
   .audit-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }

@@ -339,6 +339,7 @@ async function main() {
     await stage('1.5.89: one word for a bot, work that could not be done is not shown as done', async () => (await import('./smoke-fix-1589.mjs')).fix1589Checks({ check, readText }));
     await stage('1.5.90: five things said twice, said wrongly or said for nothing', async () => (await import('./smoke-fix-1590.mjs')).fix1590Checks({ check, readText }));
     await stage('1.5.91: a deleted bot leaves nothing to come back, called off is not failed', async () => (await import('./smoke-fix-1591.mjs')).fix1591Checks({ check, readText }));
+    await stage('1.5.92: the bot offers the form itself, a service key goes where it is used, the reply is followed down', async () => (await import('./smoke-fix-1592.mjs')).fix1592Checks({ check, readText }));
     await stage('1.5.67: one rule for every bot - existing, new, on another machine', async () => (await import('./smoke-group-1567.mjs')).allBotsChecks({ check, toolsMod, groupsMod, readText }));
     await stage('1.5.67: bots are told which shell runs their commands; a bash command on Windows is caught before it runs', async () => (await import('./smoke-group-1567.mjs')).shellChecks({ check, toolsMod, groupsMod }));
     await stage('1.5.67: the read guard is off unless the human turns it on', async () => (await import('./smoke-group-1567.mjs')).readGuardDefaultChecks({ check, toolsMod, groupsMod, readText }));

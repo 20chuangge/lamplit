@@ -116,7 +116,7 @@ export async function fix1591Checks({ check, readText }) {
     group: [J.repliesAfter(group, t(1), true), J.repliesAfter(group, t(6), true)],
   } : {};
   check('JUMP91-5 a long chat has a way down: a round button at the foot of the messages (到最新的消息), there only when the reader is more than about a screen up (never for less than 400px), with the number of replies that came meanwhile - replies, not the reader\'s own lines or tool steps, in a chat and in a group; close by it glides, from more than three screens up it is there at once; End and Home do it from the keyboard unless something is being typed into; the page still never pulls down a reader who scrolled up',
-    JSON.stringify(got) === '{"far":[false,true,false,true],"single":[2,0,3,0],"group":[2,0]}'
+    JSON.stringify(got) === '{"far":[false,true,false,true],"single":[2,0,0,0],"group":[2,0]}'
     && html.includes('<div class="jump-wrap"><button class="jump-bottom" id="jump-bottom" type="button" aria-label="到最新的消息" title="到最新的消息" hidden>')
     && html.indexOf('id="jump-bottom"') > html.indexOf('id="messages"') && html.indexOf('id="jump-bottom"') < html.indexOf('id="checkup-banner"')
     && css.includes('.jump-wrap { position: relative; height: 0;') && css.includes('.jump-bottom[hidden] { display: none; }')

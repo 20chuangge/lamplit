@@ -1057,6 +1057,28 @@ export function reachesSecrets(name, args = {}, { workspaceDir = '' } = {}) {
  * 再往下做", and the task carried on). Short messages only; anything longer is
  * an instruction the bot reads.
  */
+const STOP_VERB = '(?:停|停下|停下来|停止|停掉|停一下|停手|别(?:再)?(?:做|弄|搞|干|继续)了?|不要(?:再)?(?:做|弄|搞|干|继续)了?|不(?:做|弄|搞|干)了|取消|算了)';
+const STEP_NAMED = new RegExp('^把?(?:上一步|上一个|上个|这一步|这步|那一步|那步|刚才(?:那个|那步|的)?|前面(?:那个|那步|的)?|手上(?:这个|的)?|现在(?:这个|的)?|那个|这个)(?:先|都|也|给我)?' + STOP_VERB + '(?:吧|了|掉|一下)?(?:[。！!.~～\\s]*$|[，,；;。！!：:\\s]+\\S)', 'u');
+const STOP_THEN = new RegExp('^(?:请|你)?(?:先|快)?' + STOP_VERB + '(?:吧|了|一下)?[，,；;。！!：:\\s]+\\S', 'u');
+/**
+ * Words that stop the step at hand and not the whole work (1.5.93): the step named (「上一步停」, 「刚才那个别做了」),
+ * or a stop followed by what to do instead (「停，按这个字体来」, 「算了，换个方法做」). 12-02: 「上一步停」 while it
+ * worked got 「收到，这一步做完就看。」 - the opposite - and the step ran to its end. A bare 「停」 is isStopWords
+ * (everything stops); a longer sentence is an instruction the turn reads.
+ */
+export function stopsStepWords(text) {
+  const t = String(text || '').trim();
+  if (!t || t.length > 60 || isStopWords(t)) return false;
+  return STEP_NAMED.test(t) || STOP_THEN.test(t);
+}
+/** The short line for a busy bot (no model call): never the same one twice running, and how to stop now when the words speak of stopping. */
+export const BUSY_ACK_AGAIN = '也收到了，和上一条一起看。';
+export const BUSY_ACK_STOP = '收到，这一步做完就看。要现在就停下，发一个「停」。';
+export function busyAckLine(before, said) {
+  if (/停|别做|别弄|不要做|不做了|取消|算了/.test(String(said || ''))) return BUSY_ACK_STOP;
+  return before > 0 ? BUSY_ACK_AGAIN : BUSY_ACK;
+}
+
 export function isStopWords(text) {
   const t = String(text || '').trim().replace(/[。！!.~～，,\s]+$/u, '');
   if (!t || t.length > 12) return false;
@@ -1794,6 +1816,17 @@ export class AgentRuntime {
     // which follows it now - no answer in passing, the turn itself answers. While it is
     // working (no card open) nothing changes: the message is answered in passing, below.
     const stoppedOnCard = busy && !busy.remote ? this.active.get(busy.turnId) : null;
+    // 1.5.93: 「上一步停」 / 「停，按这个来」 while a step runs (no card open): that step is cut short and the turn
+    // reads this - and whatever else came meanwhile - now, instead of after the step.
+    const cut = stoppedOnCard && !group?.id && !this.approvals.pendingForTurn?.(busy.turnId)?.length && stopsStepWords(said) ? stoppedOnCard : null;
+    if (cut) {
+      const had = Boolean(cut.step);
+      cut.inbox.push(said);
+      cut.redirected = 'step';
+      await this.record(bot.id, { kind: 'user', text: said, turnId, source });
+      cut.stepCut?.abort();
+      return { turnId, text: had ? '好，手上这一步停了，我按你说的来。' : '好，我按你说的来。', redirected: true };
+    }
     if (stoppedOnCard && this.approvals.pendingForTurn?.(busy.turnId)?.length) {
       stoppedOnCard.inbox.push(said);
       stoppedOnCard.redirected = true;
@@ -1843,7 +1876,16 @@ export class AgentRuntime {
       ? `收到。「${busy.memberName}」正在「${busy.machine}」上处理，已经 ${secs(now - busy.startedAt)}；它答完后，群里接着处理你这条。`
       : busy ? BUSY_ACK : '收到。';
     // Not a question (files, a new requirement, a schedule): the turn reads it before its next step; no model call.
-    if (busy && !texts.some(asksSomething)) answer = plain();
+    if (busy && !texts.some(asksSomething)) {
+      answer = plain();
+      // 1.5.93: not the same line twice running for one turn (12-02: two 「收到，这一步做完就看。」 in a row, the second
+      // to 「上一步停」), and words that speak of stopping are told how to stop now (not in a group, where 「停」 does not stop).
+      if (answer === BUSY_ACK) {
+        const live = this.active.get(busy.turnId);
+        answer = busyAckLine(live?.acks || 0, group?.id ? '' : texts.join(' '));
+        if (live) live.acks = (live.acks || 0) + 1;
+      }
+    }
     else try {
       const history = group?.id && this.groups
         ? (await this.groups.loadGroupHistory(group.id, { names: new Map((group.members || []).map((m) => [m.id, m.name])) }).catch(() => [])).slice(-8)
@@ -2532,7 +2574,9 @@ export class AgentRuntime {
             continue;
           }
           // Sent instead of answering an approval card (aside() closed it): this is what to do now.
-          messages.push({ role: 'user', content: live.redirected
+          messages.push({ role: 'user', content: live.redirected === 'step'
+            ? `（你在做上一步时，用户让你把它停下，并发来下面的消息；那一步已经被打断，没有做完。）\n${said}\n（按用户的话来。被打断的那一步除非这条消息要，否则不要原样再做；它做到一半留下的东西，先看一眼再决定。）`
+            : live.redirected
             ? `（你在等用户确认上一步时，他没有点确认，而是发来了下面这条新消息；那张卡片已经收起，那一步没有做。）\n${said}\n（按这条新消息来。上一步除非这条消息要，否则不要原样再试。）`
             : `（你干活时，用户又发来一条消息，已经先简短回过他了：）\n${said}\n（照这句话调整：让你停就收尾停下，让你改就改；和手上的事无关的，做完再处理。）` });
         }
@@ -2745,16 +2789,25 @@ export class AgentRuntime {
         for (const [callIndex, call] of response.toolCalls.entries()) {
           // The human wrote something new instead of answering a card: the rest of this reply's calls are not run.
           if (live.redirected) {
-            this.pushToolResult(messages, call, { error: { code: 'SKIPPED_NEW_MESSAGE', message: 'not run: the human sent a new message instead of answering the approval card. It follows; do what it says.' } });
+            this.pushToolResult(messages, call, { error: { code: 'SKIPPED_NEW_MESSAGE', message: live.redirected === 'step' ? 'not run: the human stopped the step before it and sent a new message. It follows; do what it says.' : 'not run: the human sent a new message instead of answering the approval card. It follows; do what it says.' } });
             continue;
           }
           toolsRun += 1;
           live.step = { name: call.name, args: call.arguments || call.args || {}, startedAt: Date.now() };
           ctx.stepResult = undefined;
+          // 1.5.93: one step can be cut short without ending the turn (「上一步停」): its own signal, tied to the turn's.
+          const stepCut = new AbortController();
+          const withTurn = () => stepCut.abort();
+          if (controller.signal.aborted) stepCut.abort(); else controller.signal.addEventListener('abort', withTurn, { once: true });
+          live.stepCut = stepCut;
+          ctx.signal = stepCut.signal;
           const outcome = boardTools.includes(call.name)
             ? await this.boardToolCall({ call, ctx, bot, group: groupContext, messages, baseEvent, turnId, request: String(text) })
             : await this.executeToolCall({ call, ctx, bot, turnId, baseEvent, messages, next: response.toolCalls.slice(callIndex + 1) });
           live.step = null;
+          controller.signal.removeEventListener('abort', withTurn);
+          live.stepCut = null;
+          ctx.signal = controller.signal;
           { const m = messages[messages.length - 1]; live.last = m?.role === 'tool' ? String(m.content || '').slice(-400) : ''; }
           trail.push(outcome?.ok === false ? `${call.name}✗` : call.name);
           {

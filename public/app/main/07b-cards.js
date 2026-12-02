@@ -204,6 +204,8 @@ function riskTag(data, looking) {
   if (!level) return null;
   const words = cardKindWords(data, looking);
   const tag = el('span', `approval-risk ${level[0]}`, words ? `${words} · ${level[1]}` : level[1]);
+  // 1.5.93: a guess that it only looks is not put beside 风险高 (12-02: 「应该只是查看 · 风险高」 - which is it?).
+  if (level[0] === 'danger' && words === '应该只是查看') tag.textContent = level[1];
   tag.title = level[0] === 'ok' ? '低风险：只读或只在工作区里' : level[0] === 'warn' ? '中风险：会改动东西，多半能改回来' : '高风险：改了可能回不去、会发出去或花钱';
   return tag;
 }

@@ -339,6 +339,7 @@ async function main() {
     await stage('1.5.89: one word for a bot, work that could not be done is not shown as done', async () => (await import('./smoke-fix-1589.mjs')).fix1589Checks({ check, readText }));
     await stage('1.5.90: five things said twice, said wrongly or said for nothing', async () => (await import('./smoke-fix-1590.mjs')).fix1590Checks({ check, readText }));
     await stage('1.5.91: a deleted bot leaves nothing to come back, called off is not failed', async () => (await import('./smoke-fix-1591.mjs')).fix1591Checks({ check, readText }));
+    await stage('1.5.93: the step at hand can be stopped in words, the short line is not repeated', async () => (await import('./smoke-fix-1593.mjs')).fix1593Checks({ check, readText }));
     await stage('1.5.92: the bot offers the form itself, a service key goes where it is used, the reply is followed down', async () => (await import('./smoke-fix-1592.mjs')).fix1592Checks({ check, readText }));
     await stage('1.5.67: one rule for every bot - existing, new, on another machine', async () => (await import('./smoke-group-1567.mjs')).allBotsChecks({ check, toolsMod, groupsMod, readText }));
     await stage('1.5.67: bots are told which shell runs their commands; a bash command on Windows is caught before it runs', async () => (await import('./smoke-group-1567.mjs')).shellChecks({ check, toolsMod, groupsMod }));
@@ -10446,6 +10447,42 @@ async function scenarioCalm1540() {
       !a.redirected && /收到/.test(a.text || '') && live.inbox.length === 1 && !live.redirected && w.ev.some((e) => e.type === 'message' && e.aside)
       && (await readText('../src/agent.mjs')).includes("this.approvals.cancelForTurn(busy.turnId, '已取消：你让它停下了');"),
       JSON.stringify({ a, inbox: live.inbox }));
+
+    // 1.5.93: 「上一步停，按这个字体来」 while a step runs - the step is cut short, the rest of that reply is not run, the turn reads the words now.
+    {
+      let said = null;
+      let sig = null;
+      const s = harness({ id: 'c93cut', onCard: () => {}, script: [
+        { content: '', toolCalls: [sh('a1', 'node long.js'), sh('a2', 'node next.js')] },
+        say('好，按新字体重做了。'),
+      ] });
+      s.rt.registry.get('shell').run = async (a, ctx) => {
+        s.ran.push(a.command);
+        sig = ctx?.signal;
+        setTimeout(async () => { said = await s.rt.aside({ botId: 'c93cut', text: '上一步停，按这个字体来', busy: s.rt.busyTurn('c93cut') }); }, 5);
+        await new Promise((resolve, reject) => { ctx.signal.addEventListener('abort', () => reject(Object.assign(new Error('stopped'), { code: 'ABORTED' })), { once: true }); setTimeout(resolve, 8000); });
+        return { exitCode: 0, stdout: 'done' };
+      };
+      const t0 = Date.now();
+      const r = await s.rt.runTurn({ botId: 'c93cut', text: '做封面' });
+      const took = Date.now() - t0;
+      const second = s.seen[1] || [];
+      const lastUser = [...second].reverse().find((m) => m.role === 'user');
+      check('STOP93-2 「上一步停，按这个字体来」 sent while a step runs cuts that step short and the turn reads it at once (12-02: it answered 「收到，这一步做完就看。」 and the step ran to its end): the answer says the step was stopped, the reply\'s other calls are not run, the turn goes on - it is not ended - and is told the step was interrupted and to follow the words',
+        said?.redirected === true && said.text === '好，手上这一步停了，我按你说的来。' && sig?.aborted === true && took < 5000 && r.status === 'success'
+        && s.ran.join('|') === 'node long.js' && second.some((m) => m.role === 'tool' && /SKIPPED_NEW_MESSAGE/.test(m.content))
+        && /上一步停，按这个字体来/.test(lastUser?.content || '') && /那一步已经被打断/.test(lastUser?.content || '') && /按新字体重做了/.test(r.summary || '') && !s.ev.some((e) => e.aside),
+        JSON.stringify({ said, aborted: sig?.aborted, took, status: r.status, ran: s.ran, lastUser }));
+
+      const k = harness({ id: 'c93ack', onCard: () => {}, script: [say('不该问到模型')] });
+      k.rt.active.set('turn_ack', { controller: new AbortController(), botId: 'c93ack', task: '做封面', startedAt: Date.now(), steps: 1, step: null, last: '', inbox: [], depth: 0 });
+      const lines = [];
+      for (const text of ['按照这个字体来', '标题再大一点', '上一步那个先别做，等我看完']) lines.push((await k.rt.aside({ botId: 'c93ack', text, busy: k.rt.busyTurn('c93ack') })).text);
+      check('ACK93-3 the short line of a busy bot is not said twice running, and words that speak of stopping without being a stop are told how to stop now; the first one is as it was; none of them asks the model',
+        JSON.stringify(lines) === JSON.stringify(['收到，这一步做完就看。','也收到了，和上一条一起看。', '收到，这一步做完就看。要现在就停下，发一个「停」。'])
+        && k.calls() === 0 && k.rt.active.get('turn_ack').inbox.length === 3 && !k.rt.active.get('turn_ack').redirected,
+        JSON.stringify({ lines, calls: k.calls() }));
+    }
 
     // The checklist: no step done since the new message -> it waits for the human instead of coming back with the same card.
     const t = harness({ id: 'c40task', onCard: () => {}, script: [say('好。')] });

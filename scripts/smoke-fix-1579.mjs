@@ -69,7 +69,7 @@ export async function fix1579Checks({ check, readText }) {
     JSON.stringify({ mem1, mem2, disk, pct }));
   check('ROOM79-2 the reading is taken every 5 minutes and told once (the page, the activity list); every machine\'s own warnings - no room, a low balance - travel with the roster to the page that shows all machines, which says each once with the machine\'s name',
     server.includes("onLow: (text) => { bus.emit({ type: 'machine.low', text });") && server.includes('setInterval(() => state.resourceWatch.check().catch(() => {}), 5 * 60 * 1000).unref();')
-    && server.includes('notices: state.machineNotices?.() || []') && server.includes('[state.balanceWatch?.low, state.resourceWatch?.low].filter(Boolean)')
+    && server.includes('notices: state.machineNotices?.() || []') && server.includes('[state.balanceWatch?.low, ...(state.serviceWatch?.lows || []), state.resourceWatch?.low].filter(Boolean)')
     && roster.includes('const notices = (Array.isArray(att?.notices) ? att.notices : []).slice(0, 4)') && roster.includes('...(row.notices?.length ? { notices: row.notices } : {})')
     && live.includes('function showMachineNotices(machines) {') && live.includes("toast(`「${m.machine}」${text}`, true);") && live.includes("if (ev.type === 'machine.low') {")
     && groupsPage.includes('showMachineNotices(state.peerRoster);'));

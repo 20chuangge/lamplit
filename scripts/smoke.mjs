@@ -340,6 +340,7 @@ async function main() {
     await stage('1.5.90: five things said twice, said wrongly or said for nothing', async () => (await import('./smoke-fix-1590.mjs')).fix1590Checks({ check, readText }));
     await stage('1.5.91: a deleted bot leaves nothing to come back, called off is not failed', async () => (await import('./smoke-fix-1591.mjs')).fix1591Checks({ check, readText }));
     await stage('1.5.94: what waits is in the title, a draft stays with its chat, a name that says what it does', async () => (await import('./smoke-fix-1594.mjs')).fix1594Checks({ check, readText }));
+    await stage('1.5.96: an empty side account is told, an unseen picture is not vouched for, a redo is checked first', async () => (await import('./smoke-fix-1596.mjs')).fix1596Checks({ check, readText }));
     await stage('1.5.95: a scheduled draft is sent with one click, a hand-off always says how it stands, the board says what is at work', async () => (await import('./smoke-fix-1595.mjs')).fix1595Checks({ check, readText }));
     await stage('1.5.93: the step at hand can be stopped in words, the short line is not repeated', async () => (await import('./smoke-fix-1593.mjs')).fix1593Checks({ check, readText }));
     await stage('1.5.92: the bot offers the form itself, a service key goes where it is used, the reply is followed down', async () => (await import('./smoke-fix-1592.mjs')).fix1592Checks({ check, readText }));
@@ -8256,7 +8257,7 @@ async function scenarioMachinesAndPolicy({ approvals, toolsMod }) {
       const own = (kind, service, model = '') => MD.resolveMedia({ [kind]: { service, apiKey: 'k-test', baseUrl: '', model } }, kind, {});
       const ids = (list) => list.map((s) => s.id).join(',');
       check('M32 lists: pictures from SiliconFlow, Doubao, Bailian, Zhipu, MiniMax, OpenAI, Google and any OpenAI-compatible; videos from SiliconFlow, Doubao, Bailian, MiniMax Hailuo, Zhipu',
-        ids(MD.IMAGE_SERVICES) === 'siliconflow,ark,dashscope,zhipu,minimax,openai,google,custom' && ids(MD.VIDEO_SERVICES) === 'siliconflow,ark,dashscope,minimax,zhipu,xai,openrouter,custom-openrouter,custom-xai,custom-ark,custom-siliconflow,custom-dashscope,custom-minimax,custom-zhipu'
+        ids(MD.IMAGE_SERVICES) === 'siliconflow,ark,dashscope,zhipu,minimax,openai,google,openrouter,custom' && ids(MD.VIDEO_SERVICES) === 'siliconflow,ark,dashscope,minimax,zhipu,xai,openrouter,custom-openrouter,custom-xai,custom-ark,custom-siliconflow,custom-dashscope,custom-minimax,custom-zhipu'
         && MD.IMAGE_SERVICES.find((s) => s.id === 'ark').models.includes('doubao-seedream-4-5-251128') && MD.VIDEO_SERVICES.find((s) => s.id === 'ark').models.length >= 4
         && [...MD.IMAGE_SERVICES, ...MD.VIDEO_SERVICES].filter((s) => !s.id.startsWith('custom')).every((s) => s.models.includes(s.model) && s.keyUrl));
       check('M32 custom: an OpenAI-compatible picture service with no address or model is not used yet', MD.resolveMedia({ image: { service: 'custom', apiKey: 'k' } }, 'image', {}) === null

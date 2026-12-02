@@ -18,6 +18,16 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { P, readJson, writeJsonAtomic } from './store.mjs';
 
+/** 「（api.example.com）」 for a service's address, '' when it has none. */
+export function hostNote(url) {
+  try { return `（${new URL(String(url)).hostname}）`; } catch { return ''; }
+}
+/** A paid service saying the account has no money left (1.5.96): HTTP 402, or its own words for it. */
+export function outOfMoney(status, detail = '') {
+  return Number(status) === 402
+    || /insufficient.{0,20}(balance|credit|quota|fund)|余额不足|账户欠费|已欠费|额度(已经?)?用(完|尽)|exceeded your current quota/i.test(String(detail || ''));
+}
+
 const VISION_FILE = path.join(P.dataDir, 'vision.json');
 
 export const VISION_PROVIDERS = [
@@ -28,6 +38,8 @@ export const VISION_PROVIDERS = [
   { id: 'dashscope', label: '阿里云百炼 通义千问 VL', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-vl-max', keyUrl: 'https://bailian.console.aliyun.com/?apiKey=1' },
   { id: 'zhipu', label: '智谱 GLM-4V（有免费模型）', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4v-flash', keyUrl: 'https://open.bigmodel.cn/usercenter/apikeys' },
   { id: 'openai', label: 'OpenAI GPT-4o mini', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', keyUrl: 'https://platform.openai.com/api-keys' },
+  // 1.5.96: one account for looking, pictures and videos.
+  { id: 'openrouter', label: 'OpenRouter Gemini 2.5 Flash（需要海外网络）', baseUrl: 'https://openrouter.ai/api/v1', model: 'google/gemini-2.5-flash', keyUrl: 'https://openrouter.ai/settings/keys' },
   { id: 'custom', label: '自定义（OpenAI 兼容）', baseUrl: '', model: '', keyUrl: '' },
 ];
 export const VISION_PRESET = VISION_PROVIDERS[0];
@@ -150,6 +162,9 @@ export async function describeImage(service, bytes, mime, question, { timeoutMs 
   if (!res.ok) {
     let detail = raw.slice(0, 200);
     try { const j = JSON.parse(raw); detail = j.error?.message || j.message || detail; } catch { /* text */ }
+    // 1.5.96: an account with no money left is its own answer - the human has to top it up, a retry does not help.
+    // Which service, by name: the human had money at another one and looked there (12-02).
+    if (outOfMoney(res.status, detail)) throw visionError(502, 'VISION_NO_MONEY', `看图服务${hostNote(service.baseUrl)}的账户余额不足，充值之前看不了图（服务原话：${detail}）`);
     const hint = res.status === 401 || res.status === 403 ? '密钥无效或没有权限' : res.status === 404 ? '模型名不对，或这个服务不支持看图' : `HTTP ${res.status}`;
     throw visionError(502, 'VISION_FAILED', `看图失败（${hint}）：${detail}`);
   }

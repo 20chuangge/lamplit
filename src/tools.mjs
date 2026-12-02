@@ -423,6 +423,17 @@ export function toHumanWords(text) {
   return String(text ?? '').replace(/人类|用户(?![名量数群体界协账])/g, '你');
 }
 
+/** 1.5.96: a paid side service that worked, or said its account is empty - the hub tells the human on the page. */
+function noteService(deps, kind, err, service) {
+  try {
+    if (!err) return void deps.serviceSeen?.(kind, '');
+    if (!/_NO_MONEY$/.test(String(err.code || ''))) return;
+    let where = '';
+    try { where = new URL(service?.baseUrl).hostname; } catch { /* no address: said without it */ }
+    deps.serviceSeen?.(kind, err.message, where);
+  } catch { /* a notice never fails a step */ }
+}
+
 export function createRegistry(deps) {
   const tools = new Map();
 
@@ -623,6 +634,7 @@ export function createRegistry(deps) {
       const fit = fitForVision(bytes, mime);
       try {
         const seen = await describeImage(service, fit.bytes, fit.mime, args.question);
+        noteService(deps, 'vision', null, service);
         // The vision model's own tokens, under this bot (1.5.50, B5: they never reached the cost page).
         noteUsage({ botId: ctx.bot?.id || '', botName: ctx.bot?.name || '', provider: 'vision', model: seen.model || '', usage: seen.usage || null, source: 'vision', ...(ctx.bot?.eval ? { eval: true } : {}) }).catch(() => {});
         const size = (s) => (s.w ? `${s.w}x${s.h} ` : '') + `${Math.round(s.bytes / 1024)} KB`;
@@ -634,7 +646,9 @@ export function createRegistry(deps) {
           seconds: Math.round(seen.latencyMs / 100) / 10,
         };
       } catch (err) {
-        throw toolError(err.code || 'VISION_FAILED', err.message);
+        noteService(deps, 'vision', err, service);
+        // 1.5.96 (12-02: 「三条新的都干净」 said after three looks that failed): not seen is said as not seen.
+        throw toolError(err.code || 'VISION_FAILED', `${err.message}。你没有看到这张图：不要描述它的画面，也不要说它没有问题；交结果时要告诉用户这张没能看图检查。`);
       }
     },
   });
@@ -660,8 +674,10 @@ export function createRegistry(deps) {
       const service = modelOfSameService(typeof deps.getMedia === 'function' ? deps.getMedia('image') : null, args?.model);
       try {
         const out = await generateImages(service, args || {}, { workspaceDir: ctx.workspaceDir });
+        noteService(deps, 'image', null, service);
         return { paths: out.paths, model: out.model, seconds: Math.round(out.latencyMs / 1000), note: 'Mention each path in your reply so the human sees the images.' };
       } catch (err) {
+        noteService(deps, 'image', err, service);
         throw toolError(err.code || 'IMAGE_FAILED', err.message);
       }
     },
@@ -697,6 +713,7 @@ export function createRegistry(deps) {
         if (jobs) {
           // Background: a video can sit in the provider's queue for a long time.
           const task = await submitVideo(service, { prompt: args?.prompt, size: args?.size, imageDataUrl });
+          noteService(deps, 'video', null, service);
           // Made for a teammate: the bot the human is talking to hears when it is ready, too.
           const origin = Array.isArray(ctx.chain) ? ctx.chain[0] : null;
           const reportTo = origin && !String(origin).includes('@') && origin !== ctx.bot?.id ? origin : null;
@@ -712,6 +729,7 @@ export function createRegistry(deps) {
         const out = await generateVideo(service, { prompt: args?.prompt, size: args?.size, imageDataUrl }, { workspaceDir: ctx.workspaceDir, signal: ctx.signal });
         return { path: out.path, model: out.model, seconds: Math.round(out.latencyMs / 1000), note: 'Mention the path in your reply so the human can play it.' };
       } catch (err) {
+        noteService(deps, 'video', err, service);
         throw toolError(err.code || 'VIDEO_FAILED', err.message);
       }
     },

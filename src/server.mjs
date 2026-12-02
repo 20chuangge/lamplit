@@ -416,6 +416,7 @@ export async function createAssistant({ port = DEFAULT_PORT, host = HOST } = {})
     getVision: () => (refs.getVision ? refs.getVision() : null),
     getMedia: (kind) => (refs.getMedia ? refs.getMedia(kind) : null),
     getVideoJobs: () => refs.videoJobs || null,
+    serviceSeen: (kind, problem, where) => refs.app?.serviceWatch?.seen(kind, problem, where), // 1.5.96
     getPeers: () => refs.peers || null,
     getRoster: () => refs.roster || null,
     getPages: () => refs.pages || null,
@@ -519,7 +520,7 @@ export async function createAssistant({ port = DEFAULT_PORT, host = HOST } = {})
     getApp: () => refs.app,
     getPeers: () => refs.peers || null,
     machineName: () => selfMachineName(),
-    balanceNote: () => refs.app?.balanceWatch?.note() || '',
+    balanceNote: () => refs.app?.balanceWatch?.note() || refs.app?.serviceWatch?.note() || '',
     // The main assistant's 「你的机器」 (1.5.45): each machine, whether it answers, what it is good for, its bots.
     machineBrief: async () => {
       if (!refs.roster || !refs.peers?.list().length) return [];
@@ -714,6 +715,10 @@ export async function createAssistant({ port = DEFAULT_PORT, host = HOST } = {})
     onLow: (text) => { bus.emit({ type: 'balance.low', text }); void audit({ kind: 'balance.low', text }).catch(() => {}); },
   });
   bus.subscribe((ev) => { if (ev.type === 'turn.end' && !ev.aside) state.balanceWatch.check().catch(() => {}); });
+  // 1.5.96: looking at pictures, making pictures and videos - told once when such an account turns out empty.
+  state.serviceWatch = createServiceWatch({
+    onLow: (text) => { bus.emit({ type: 'balance.low', text }); void audit({ kind: 'balance.low', text }).catch(() => {}); },
+  });
   // 1.5.79: memory and disk, read every 5 minutes; told once when it turns low.
   let memLowBefore = false;
   state.resourceWatch = createBalanceWatch({
@@ -730,7 +735,7 @@ export async function createAssistant({ port = DEFAULT_PORT, host = HOST } = {})
   });
   setInterval(() => state.resourceWatch.check().catch(() => {}), 5 * 60 * 1000).unref();
   // What this machine has to say about itself, for the pages that show it from another machine.
-  state.machineNotices = () => [state.balanceWatch?.low, state.resourceWatch?.low].filter(Boolean).map((text) => String(text).slice(0, 300));
+  state.machineNotices = () => [state.balanceWatch?.low, ...(state.serviceWatch?.lows || []), state.resourceWatch?.low].filter(Boolean).map((text) => String(text).slice(0, 300));
   await state.feishu.load();
   refs.feishu = state.feishu;
 
@@ -1804,10 +1809,11 @@ const peerPath = (raw) => {
   return p;
 };
 const peerPagePath = (p) => /^pages\/([a-z0-9-]{1,60})\.html$/.exec(p)?.[1] || null;
-const remoteFetch = (state, peer, p, { range = '' } = {}) => {
+const remoteFetch = (state, peer, p, { range = '', tag = '' } = {}) => {
   const page = peerPagePath(p);
   // A byte range goes along (1.5.49: videos from another machine seek, and show a frame without the whole file).
   const headers = !page && /^bytes=\d*-\d*$/.test(String(range || '')) ? { range: String(range) } : {};
+  if (!page && !headers.range && /^"[a-z0-9-]{3,40}"$/.test(String(tag || ''))) headers['if-none-match'] = String(tag); // 1.5.96
   return state.peers.call(peer, 'GET', page ? `/api/pages/${page}` : `/api/workspace/file?path=${encodeURIComponent(p)}`, { timeoutMs: 60000, headers });
 };
 const locateCache = new Map(); // path -> {machine, at}
@@ -1846,7 +1852,9 @@ route('GET', /^\/api\/peers\/(?<machine>[^/]+)\/file$/, async (req, res, { param
   const peer = state.peers.find(params.machine);
   if (!peer) throw httpError(404, 'PEER_NOT_FOUND', 'no such machine');
   let r;
-  try { r = await remoteFetch(state, peer, p, { range: req.headers.range }); } catch (err) { throw httpError(502, err.code || 'PEER_UNREACHABLE', err.message); }
+  try { r = await remoteFetch(state, peer, p, { range: req.headers.range, tag: req.headers['if-none-match'] }); } catch (err) { throw httpError(502, err.code || 'PEER_UNREACHABLE', err.message); }
+  // 1.5.96: unchanged over there - the copy the page holds is the file.
+  if (r.status === 304) { await r.body?.cancel().catch(() => {}); res.writeHead(304, { etag: r.headers.get('etag') || '', 'cache-control': 'private, no-cache' }); res.end(); return undefined; }
   if (r.status === 416) { await r.body?.cancel().catch(() => {}); res.writeHead(416, { 'content-range': r.headers.get('content-range') || 'bytes */0' }); res.end(); return undefined; }
   if (!r.ok) return errorResponse(res, 404, 'FILE_NOT_FOUND', `「${peer.name}」上没有这个文件`);
   // A range answered as a range (206), streamed (1.5.49); a page as before, whole.
@@ -1860,7 +1868,8 @@ route('GET', /^\/api\/peers\/(?<machine>[^/]+)\/file$/, async (req, res, { param
       'content-type': /html|svg|xml|javascript/i.test(r.headers.get('content-type') || '') ? 'text/plain; charset=utf-8' : (r.headers.get('content-type') || 'application/octet-stream'),
       'x-content-type-options': 'nosniff',
       'content-disposition': /^(image\/(png|jpe?g|gif|webp)|video\/)/i.test(r.headers.get('content-type') || '') || (query.get('inline') === '1' && /^application\/pdf/i.test(r.headers.get('content-type') || '')) ? 'inline' : `attachment; filename*=UTF-8''${encodeURIComponent(p.split('/').pop())}`,
-      'cache-control': 'private, max-age=600',
+      'cache-control': 'private, no-cache',
+      ...(r.headers.get('etag') ? { etag: r.headers.get('etag') } : {}),
       'accept-ranges': 'bytes',
     };
   if (bytes) { res.writeHead(200, { ...headers, 'content-length': bytes.length }); res.end(bytes); return undefined; }
@@ -2264,7 +2273,7 @@ route('GET', /^\/api\/mcp\/oauth\/callback$/, async (req, res, { state, query })
   res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="/icons/icon-32.png"><title>${title}</title><body style="font-family:system-ui,sans-serif;max-width:520px;margin:15vh auto;padding:0 20px;line-height:1.6;color:#222"><h2>${title}</h2><p>${text}</p></body>`);
 });
 
-route('GET', /^\/api\/vision$/, async (_req, _res, { state }) => visionModule.publicVision(state.vision, visionCtx(state)));
+route('GET', /^\/api\/vision$/, async (_req, _res, { state }) => ({ ...visionModule.publicVision(state.vision, visionCtx(state)), low: state.serviceWatch?.of('vision') || '' })); // 1.5.96: + low
 
 route('PUT', /^\/api\/vision$/, async (_req, _res, { body, state }) => {
   const patch = {};
@@ -3050,6 +3059,40 @@ export function createBalanceWatch({ read, onLow = () => {}, now = Date.now, gap
       return low;
     },
     get low() { return low; },
+  };
+}
+
+const SERVICE_WORDS = { vision: ['看图服务', '助手看不了图，画面它没法自己检查'], image: ['生成图片的服务', '助手生成不了图片'], video: ['生成视频的服务', '助手生成不了视频'] };
+/** The line for a side service whose account is empty (1.5.96), with where it lives when that is known. */
+export function serviceLowText(kind, where = '') {
+  const w = SERVICE_WORDS[kind];
+  if (!w) return '';
+  return `${w[0]}${where ? `（${String(where).slice(0, 60)}）` : ''}的账户余额不足：充值之前${w[1]}。充值后它再用一次成功，这条提醒就消失。`;
+}
+/**
+ * Side services that said "no money" (1.5.96; 12-02: the vision account ran dry at 22:23 and only the bot knew).
+ * seen(kind, problem, where): a problem turns it low and tells once (onLow), '' - it worked - clears it.
+ * note() for the next turn the human starts, again after remindMs while it stays low.
+ */
+export function createServiceWatch({ onLow = () => {}, now = Date.now, remindMs = 6 * 3600 * 1000 } = {}) {
+  const low = new Map();
+  let saidAt = -Infinity;
+  return {
+    seen(kind, problem = '', where = '') {
+      if (!SERVICE_WORDS[kind]) return;
+      if (!problem) { if (low.delete(kind) && !low.size) saidAt = -Infinity; return; }
+      if (low.has(kind)) return;
+      const text = serviceLowText(kind, where);
+      low.set(kind, text);
+      try { onLow(text, kind); } catch { /* optional */ }
+    },
+    note() {
+      if (!low.size || now() - saidAt < remindMs) return '';
+      saidAt = now();
+      return [...low.values()].join('');
+    },
+    of(kind) { return low.get(kind) || ''; },
+    get lows() { return [...low.values()]; },
   };
 }
 
@@ -3938,6 +3981,9 @@ export function byteRange(header, size) {
   return { start, end };
 }
 
+/** A file's version for the browser's cache: its size and when it was last written. */
+export const fileTag = (st) => `"${Number(st.size).toString(36)}-${Math.round(Number(st.mtimeMs)).toString(36)}"`;
+
 route('GET', /^\/api\/workspace\/file$/, async (req, res, { state, query }) => {
   const abs = workspaceFile(state, query.get('path'));
   // Opened first, then checked that what was opened is in the workspace (1.5.54, review M7):
@@ -3953,9 +3999,13 @@ route('GET', /^\/api\/workspace\/file$/, async (req, res, { state, query }) => {
     'content-type': mime === 'image/svg+xml' ? 'text/plain; charset=utf-8' : mime,
     'x-content-type-options': 'nosniff',
     'content-disposition': inline ? 'inline' : `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(abs))}`,
-    'cache-control': 'private, max-age=3600',
+    // 1.5.96 (12-02: a redo saved under the same name showed the first version's preview for ten minutes - the human
+    // said 「这不还是一样」 at pictures that were the old ones): the page asks each time, the bytes go again only when the file changed.
+    'cache-control': 'private, no-cache',
+    etag: fileTag(st),
     'accept-ranges': 'bytes',
   };
+  if (!req.headers.range && req.headers['if-none-match'] === headers.etag) { await opened.fh.close().catch(() => {}); res.writeHead(304, { etag: headers.etag, 'cache-control': headers['cache-control'] }); res.end(); return undefined; }
   const range = byteRange(req.headers.range, st.size);
   if (range === 'bad') { await opened.fh.close().catch(() => {}); res.writeHead(416, { 'content-range': `bytes */${st.size}` }); res.end(); return undefined; }
   if (range) res.writeHead(206, { ...headers, 'content-range': `bytes ${range.start}-${range.end}/${st.size}`, 'content-length': range.end - range.start + 1 });

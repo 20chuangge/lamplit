@@ -41,6 +41,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { P, readJson, writeJsonAtomic } from './store.mjs';
 import { saveInside } from './safefs.mjs';
+import { hostNote, outOfMoney } from './vision.mjs';
 
 const MEDIA_FILE = path.join(P.dataDir, 'media.json');
 
@@ -52,6 +53,8 @@ export const IMAGE_SERVICES = [
   { id: 'minimax', label: 'MiniMax 海螺 image-01', kind: 'minimax', baseUrl: 'https://api.minimaxi.com/v1', model: 'image-01', models: ['image-01'], keyUrl: 'https://platform.minimaxi.com/user-center/basic-information/interface-key' },
   { id: 'openai', label: 'OpenAI（gpt-image-1 等）', kind: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-image-1', models: ['gpt-image-1', 'gpt-image-1-mini', 'dall-e-3'], keyUrl: 'https://platform.openai.com/api-keys' },
   { id: 'google', label: 'Google Imagen（Gemini API）', kind: 'openai', noSize: true, baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'imagen-4.0-generate-001', models: ['imagen-4.0-generate-001', 'imagen-4.0-fast-generate-001', 'imagen-4.0-ultra-generate-001'], keyUrl: 'https://aistudio.google.com/apikey' },
+  // 1.5.96: OpenRouter's own Images API (POST /images) - the account that already makes the videos.
+  { id: 'openrouter', label: 'OpenRouter（Seedream / Gemini / GPT Image / FLUX，需要海外网络）', kind: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'bytedance-seed/seedream-4.5', models: ['bytedance-seed/seedream-4.5', 'google/gemini-2.5-flash-image', 'openai/gpt-image-1', 'black-forest-labs/flux.2-pro'], keyUrl: 'https://openrouter.ai/settings/keys' },
   { id: 'custom', label: '自定义（OpenAI 兼容）', kind: 'openai', baseUrl: '', model: '', models: [], keyUrl: '' },
 ];
 export const VIDEO_SERVICES = [
@@ -182,6 +185,7 @@ async function callJson(url, { method = 'POST', apiKey, body, headers = {}, time
   try { json = JSON.parse(text); } catch { /* not JSON */ }
   if (!res.ok) {
     const msg = json?.error?.message || json?.message || text.slice(0, 300);
+    if (outOfMoney(res.status, msg)) throw mediaError(502, 'MEDIA_NO_MONEY', `生成服务${hostNote(url)}的账户余额不足，充值之前生成不了（服务原话：${msg}）`); // 1.5.96
     throw mediaError(res.status === 401 || res.status === 403 ? 401 : 502, res.status === 401 || res.status === 403 ? 'MEDIA_BAD_KEY' : 'MEDIA_FAILED', `生成服务返回 ${res.status}：${msg}`);
   }
   // MiniMax answers 200 with its own status: 0 is fine, 1004 / 2049 a bad key.
@@ -318,6 +322,13 @@ export async function generateImages(service, { prompt, size = '1024x1024', coun
     const body = { model: service.model, prompt: text.slice(0, 1500), aspect_ratio: aspectOf(sz), response_format: 'url', n };
     const out = await callJson(`${trimUrl(service.baseUrl)}/image_generation`, { apiKey: service.apiKey, body, fetchImpl });
     items = (out.data?.image_urls || []).map((u) => ({ url: u }));
+  } else if (service.kind === 'openrouter') {
+    // Its Images API: the shape by ratio, the pictures back in data[] (base64 unless a url was asked for).
+    for (let i = 0; i < n; i += 1) {
+      const body = { model: service.model, prompt: text.slice(0, 4000), aspect_ratio: aspectOf(sz) };
+      const out = await callJson(`${trimUrl(service.baseUrl)}/images`, { apiKey: service.apiKey, body, fetchImpl });
+      items.push(...(out.data || []).map((d) => ({ url: d.url, b64: d.b64_json })));
+    }
   } else {
     // OpenAI shape (OpenAI, Ark Seedream, Zhipu CogView, Google Imagen). One
     // call per image keeps old models happy.

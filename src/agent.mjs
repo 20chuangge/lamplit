@@ -564,6 +564,29 @@ export function stepLimitFor(bot) {
   return Math.min(Math.max(own, 150), 300);
 }
 
+/** Pictures this turn tried to look at and never saw (1.5.96): a failed image_view with no later look that worked. */
+export function unseenPictures(looks = []) {
+  const seen = new Map();
+  for (const r of looks || []) {
+    if (r?.name !== 'image_view') continue;
+    const p = String(r.args?.path || '').trim();
+    if (p) seen.set(p, r.ok !== false);
+  }
+  return [...seen].filter(([, ok]) => !ok).map(([p]) => p);
+}
+// Words that own up to it. Not 「没看到」: 「没看到雪人」 is a claim about the picture, not about the look.
+const SAYS_UNSEEN = /看图|看不了|(没|未|无法|不能)(能|法)?(亲眼)?(查看|检查|核对|确认)|could ?n.t (see|view|check)|unable to (see|view|check)/i;
+/**
+ * A result handed over as if its pictures were looked at when the looks failed (1.5.96; 12-02: the vision account was
+ * empty, eleven looks failed, and the answers said 「已完成」 and 「都干净」). One line for the claim check, or none.
+ */
+export function unseenClaims(text, looks = []) {
+  const unseen = unseenPictures(looks);
+  if (!unseen.length || SAYS_UNSEEN.test(String(text || ''))) return [];
+  const names = unseen.slice(0, 4).map((p) => p.split(/[\\/]/).pop()).join('、');
+  return [`这一轮有 ${unseen.length} 张图你没能看到（${names}${unseen.length > 4 ? ' 等' : ''}），回答里却没有说这些画面没检查过：没看到的画面不能说它没问题，要告诉用户哪些没能看图检查、为什么`];
+}
+
 export function checkClaims(text, receipts, { workspaceDir = '', exists = (p) => fsSync.existsSync(p), group = false, otherNames = [] } = {}) {
   const out = [];
   // Quoted sentences are reported speech ("你说的「已发送给张三」…"), not claims: drop them
@@ -2188,6 +2211,8 @@ export class AgentRuntime {
         : '',
       '- When the task is done, call task_finish. Your last message (or the summary, if you wrote nothing else) must give the human the result itself: what was made, the key content when it is short, and where it is (file paths, page). Never only "done" or a list of steps.',
       '- If you are blocked, say exactly what you need. Do not invent tool output.',
+      // 1.5.96 (12-02: a clip sent back for a snowman came back with a snowman and the words 「都干净」).
+      '- When the human sends a result back with a problem: before you hand the redo over, check the redo yourself against that exact problem (open the file, look at the picture, run it) and say what you checked. If you cannot check it (a tool failed, you cannot see it), say that first and ask the human to look - never call it fixed unseen, and do not hand over a second version you have not compared with the first on that point.',
       '',
       ...REPLY_STYLE,
     ]
@@ -2724,6 +2749,7 @@ export class AgentRuntime {
         // the answer carries a visible note.
         if (!response.toolCalls?.length && response.content && response.content.trim()) {
           const problems = checkClaims(String(response.content), receipts, { workspaceDir: this.config.workspaceDir, group: Boolean(groupContext), otherNames: await this.otherBotNames(bot.id) });
+          problems.push(...unseenClaims(String(response.content), ctx.looks)); // 1.5.96
           if (problems.length && !claimState.nudged && steps < maxSteps - 1) {
             claimState.nudged = true;
             this.bus.emit({ type: 'message.retract', ...baseEvent });
@@ -4938,6 +4964,9 @@ export class AgentRuntime {
       if (moved.length) result.uploadKept = moved.length === 1 ? moved[0] : moved;
     }
 
+    // 1.5.96: each look at a picture and whether it saw anything - the turn's receipts do not carry a step's failure.
+    if (name === 'image_view') (ctx.looks ||= []).push({ name, args, ok });
+
     // Sending out failed twice in this turn (1.5.65; 11-23: seven file hosts in two minutes, a card each):
     // from the second failure on, the result says to stop trying other services and ask the human.
     if (sendsWithoutDraft && sendFailed(ok, result)) ctx.sendFailures = (ctx.sendFailures || 0) + 1;
@@ -5008,6 +5037,7 @@ export class AgentRuntime {
       if (ctx?.receipts) {
         const said = ctx.spokeThisStep ? ctx.spokenText : finalSummary;
         const problems = checkClaims(said, ctx.receipts, { workspaceDir: this.config.workspaceDir, group: Boolean(ctx.group), otherNames: await this.otherBotNames(ctx.bot?.id) });
+        problems.push(...unseenClaims(said, ctx.looks)); // 1.5.96
         if (problems.length && !ctx.claimState?.nudged) {
           ctx.claimState.nudged = true;
           messages.push({ role: 'user', content: `（系统核对）你收尾时说的和这一轮的实际操作对不上：\n- ${problems.join('\n- ')}\n只更正上面这几条，其余说法不用改、也不要重做已经做完的事：做了的才说做了，没做到的直接说没做到；确实还需要做的，现在用工具去做，然后再调用 task_finish。` });

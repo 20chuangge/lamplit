@@ -52,7 +52,7 @@ export async function fix1576Checks({ check, readText }) {
     /（系统：DeepSeek 余额只剩 ¥1\.50/.test(note) && /先用一句话把这件事原样告诉用户/.test(note) && /然后照常做/.test(note)
     && A.lowBalanceNote(rt, { unattended: true }) === '' && A.lowBalanceNote(rt, { depth: 1 }) === '' && A.lowBalanceNote(rt, { fromBotId: 'lead' }) === '' && said.length === 1
     && A.lowBalanceNote({}, {}) === '' && A.lowBalanceNote({ balanceNote: () => { throw new Error('x'); } }, {}) === ''
-    && agent.includes('+ lowBalanceNote(this, { unattended, depth, fromBotId })') && server.includes("balanceNote: () => refs.app?.balanceWatch?.note() || '',")
+    && agent.includes('+ lowBalanceNote(this, { unattended, depth, fromBotId })') && server.includes("balanceNote: () => refs.app?.balanceWatch?.note() || refs.app?.serviceWatch?.note() || '',")
     && server.includes("if (ev.type === 'turn.end' && !ev.aside) state.balanceWatch.check().catch(() => {});") && server.includes("bus.emit({ type: 'balance.low', text });")
     && server.includes('if (provider === \'mock\' || !/^sk-[A-Za-z0-9]{24,}$/.test(key)) return \'\';'), note);
   const live = await readText('../public/app/main/06-live.js');

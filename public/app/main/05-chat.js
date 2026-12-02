@@ -999,11 +999,11 @@ async function loadVision() {
   vision.providers = v.providers || [];
   const note = $('vision-state');
   if (!note) return v;
-  note.textContent = !v.available
+  note.textContent = v.low || (!v.available
     ? '还不能用：选一个看图服务并填密钥（硅基流动的密钥就行）。'
     : v.source === 'own' ? `已可用：${v.model}。`
       : v.source === 'voice' ? `已可用：沿用语音输入的硅基流动密钥，看图模型 ${v.model}。`
-        : `已可用：沿用聊天模型的密钥，看图模型 ${v.model}。`;
+        : `已可用：沿用聊天模型的密钥，看图模型 ${v.model}。`);
   const select = $('vision-provider');
   select.innerHTML = vision.providers.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.label)}</option>`).join('');
   // Two SiliconFlow entries (8B / 32B): the model tells them apart.

@@ -311,6 +311,26 @@ export function createInitiative({ file, bus = null, now = () => Date.now(), pri
       return { id: w.id, botId: w.botId, path: w.path, about: w.about };
     },
 
+    /**
+     * A bot is deleted or moved away (1.5.91): what it had arranged to come back for goes with it. 12-02: an eval
+     * bot said 「明天上午 9:30 再来问你」, was deleted a minute later, and the follow-up stayed - due the next
+     * morning for a bot that is not there. -> {followUps, watches} removed
+     */
+    async forgetBot(botId) {
+      await load();
+      const id = String(botId || '');
+      if (!id) return { followUps: 0, watches: 0 };
+      const f = data.followUps.length;
+      const w = data.watches.length;
+      data.followUps = data.followUps.filter((x) => x.botId !== id);
+      data.watches = data.watches.filter((x) => x.botId !== id);
+      const hadPending = Boolean(data.pending?.[id]);
+      if (hadPending) delete data.pending[id];
+      const gone = { followUps: f - data.followUps.length, watches: w - data.watches.length };
+      if (gone.followUps || gone.watches || hadPending) await save();
+      return gone;
+    },
+
     async removeWatch(id) {
       await load();
       const n = data.watches.length;

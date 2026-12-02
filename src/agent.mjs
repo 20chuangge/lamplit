@@ -352,6 +352,17 @@ export function saysNotDone(text) {
   return (SAYS_LIMIT.test(t) || SAYS_CUT.test(t)) && !SAYS_DONE.test(t);
 }
 
+/**
+ * Did the human call this item off themselves (1.5.91)? With a real model, 12-02: the human told the publisher
+ * 「丙站今天先别发了，明天再说」, it stopped as told and said so - and the board showed 没做成, the same as work
+ * that broke. Judged on what the human wrote to the member directly while the item was open (the row keeps it).
+ */
+const CALL_OFF = /先?别(发|做|弄|管|传)|不(用|要|必)再?(发|做|弄|传)|先不(发|做|弄|传)?|(今天|这次|这回|暂时)不(发|做|弄|传)|不(发|做)了?$|不(发|做)[，,。！!]|跳过|取消|算了|停掉|停下|停一下|先停|明天再(说|发|做)/;
+const KEEP_GOING = /不要停|别停|不用停|继续/;
+export function calledOffByHuman(task) {
+  return (task?.said || []).some((s) => { const t = String(s?.text || '').trim(); return CALL_OFF.test(t) && !KEEP_GOING.test(t); });
+}
+
 /** What a group is told when a member's machine dropped while it worked (1.5.90): the fact, and nothing to do. */
 export function cutOffLine(name, machine) {
   return `（「${name}」做到一半时和「${machine || '那台机器'}」断开了，这一轮没做完。）`;
@@ -3671,6 +3682,8 @@ export class AgentRuntime {
       else if (status === 'busy') { row.status = 'failed'; row.result = said.slice(0, 1000); }
       else if (status === 'cancelled') { row.status = 'stopped'; row.result = '停下了'; }
       else { row.status = 'failed'; row.result = said ? said.slice(0, 1000) : '没有给出结果'; }
+      // Not done because the human said not to (1.5.91): 按你说的没做, not 没做成. After the chain above, not in it.
+      if (row.status === 'failed' && status === 'success' && calledOffByHuman(row)) { row.status = 'skipped'; row.calledOff = true; }
       await this.closeAutoBoard(plan.groupId, { changed: true });
     }
   }
@@ -3771,7 +3784,7 @@ export class AgentRuntime {
       return;
     }
     // Everyone is done: the coordinator puts it together for the human.
-    const report = plan.tasks.map((t, i) => `${i + 1}. ${t.title}（${names.get(t.owner) || t.owner}，${t.status === 'done' ? '完成' : t.status === 'skipped' ? '跳过' : '没做成'}）：${String(t.result || '').slice(0, 1500)}`).join('\n\n');
+    const report = plan.tasks.map((t, i) => `${i + 1}. ${t.title}（${names.get(t.owner) || t.owner}，${t.status === 'done' ? '完成' : t.calledOff ? '用户自己叫停的，按用户说的没做' : t.status === 'skipped' ? '跳过' : '没做成'}）：${String(t.result || '').slice(0, 1500)}`).join('\n\n');
     const later = plan.updates?.length ? `\n\n任务板进行中，用户在群里又说了（以这些为准）：\n${plan.updates.map((u) => `- ${String(u.text).slice(0, 600)}`).join('\n')}` : '';
     await this.runTurn({
       botId: plan.coordinatorId,
@@ -3930,6 +3943,8 @@ export class AgentRuntime {
       task.result = empty ? '没有给出任何结果（回答是空的）。'
         : res?.notDone ? `自动接着做到次数用完，还是没做完，最后说：${String(res.summary || '').slice(0, 3900)}`
         : String(res?.summary || '').slice(0, 4000);
+      // Not done because the human said not to (1.5.91): 按你说的没做, not 没做成.
+      if (task.status === 'failed' && res?.status === 'success' && !empty && calledOffByHuman(task)) { task.status = 'skipped'; task.calledOff = true; }
     }
     await this.boardChanged(plan);
   }

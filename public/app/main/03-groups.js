@@ -597,6 +597,7 @@ function fillPlanCard(card, plan, view = null) {
     // 1.5.86: work on a machine that does not answer now is not 「进行中」: it waits for that machine.
     const away = t.status === 'doing' && ownerMachineOff(t.owner);
     sum.appendChild(el('span', 'plan-chip', away ? '机器离线，等它回来' : t.cut && t.status === 'waiting_human' ? '被打断' : (PLAN_STATUS[t.status] || PLAN_STATUS.todo)[0]));
+    if (t.calledOff && t.status === 'skipped' && !away) sum.lastChild.textContent = '按你说的没做'; // 1.5.91: you called it off; it did not fail
     row.appendChild(sum);
     const body = el('div', 'plan-task-body');
     if (t.brief) body.appendChild(el('div', '', t.brief));
@@ -698,6 +699,7 @@ function renderGroupItem(item) {
       risk: item.risk,
       ok: item.ok !== false,
       ts: item.ts,
+      from: item.from, // whose card it is: a login form saves on that member's machine (1.5.91)
     }));
   }
   if (kind === 'handoff') {

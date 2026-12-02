@@ -3514,6 +3514,14 @@
 .earlier-btn:hover:not(:disabled) { color: var(--text); border-color: var(--muted); }
 .earlier-btn:disabled { opacity: .6; cursor: default; }
 .earlier-btn[hidden] { display: none; }
+/* 到最新的消息 (1.5.91): at the foot of the messages, over them; there only when the reader is far up. */
+.jump-wrap { position: relative; height: 0; flex: none; z-index: 3; }
+.jump-bottom { position: absolute; right: 20px; bottom: 12px; width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 1px solid var(--border); background: var(--panel); color: var(--muted); display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 2px 10px rgba(0, 0, 0, .28); }
+.jump-bottom:hover { color: var(--text); border-color: var(--muted); }
+.jump-bottom[hidden] { display: none; }
+.jump-count { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; background: var(--text); color: var(--bg); font-size: 11px; line-height: 18px; text-align: center; }
+.jump-count[hidden] { display: none; }
+@media (max-width: 860px) { .jump-bottom { width: 40px; height: 40px; right: 14px; } }
 .decision-strip { display: flex; gap: 10px; align-items: baseline; margin: 8px 16px 0; padding: 9px 14px; border-radius: 12px; border: 1px solid var(--accent-line); background: var(--accent-soft); color: var(--text); text-align: left; font: inherit; font-size: var(--t-sm); cursor: pointer; }
 .decision-strip[hidden] { display: none; }
 .decision-strip b { flex: none; color: var(--accent); }

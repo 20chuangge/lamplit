@@ -499,7 +499,9 @@ export async function createAssistant({ port = DEFAULT_PORT, host = HOST } = {})
     const gone = await getBot(id).catch(() => null);
     const result = await deleteBot(id, cfg);
     if (gone?.name && !forget) rememberFormerName(id, gone.name);
-    return { ...result, cleared: { turns: turns.length, approvals: cards.length, routinesOff } };
+    // 1.5.91: what it had arranged to come back for (follow-ups, watched folders) goes with it.
+    const arranged = await refs.initiative?.forgetBot?.(id).catch(() => null);
+    return { ...result, cleared: { turns: turns.length, approvals: cards.length, routinesOff, ...(arranged?.followUps ? { followUps: arranged.followUps } : {}), ...(arranged?.watches ? { watches: arranged.watches } : {}) } };
   };
   const botsApi = { listBots, getBot, createBot, updateBot, deleteBot: removeBot };
   botsApi.moveBot = (id, machine) => moveBotFrom(refs.state, id, machine); // 1.5.82: the bot_move tool and the route are one function
@@ -5458,6 +5460,34 @@ function farRoutine(r, machine) {
   };
 }
 const farBriefing = (b) => ({ enabled: Boolean(b?.enabled), time: farStr(b?.time || '08:30', 5), feishu: Boolean(b?.feishu), lastRun: b?.lastRun ? farStr(b.lastRun, 40) : null, lastStatus: b?.lastStatus ? farStr(b.lastStatus, 40) : null, nextRun: b?.nextRun ? farStr(b.nextRun, 40) : null, routineId: b?.routineId ? farStr(b.routineId, 80) : null });
+
+// --- the login form of a bot on another machine (1.5.91) -------------------------
+//   GET  /api/peers/:m/vault -> {entries:[{name, site, fields:[labels], updatedAt}]}   never values
+//   POST /api/peers/:m/vault {name, site?, values:{label: value}} -> saved in THAT machine's vault
+// 12-02: a bot on another machine asked for a login three times. The form in this window saved what
+// was typed into this machine's vault, where that bot never looks; its second and third card found
+// the name here and said 已存 without saving anything. The values pass through once, to the machine
+// named, and are neither kept nor written down here: the record has the entry's name and its labels.
+const farVaultEntry = (e) => ({ name: farStr(e?.name, 60), site: farStr(e?.site, 300), fields: (Array.isArray(e?.fields) ? e.fields : []).slice(0, 20).map((f) => farStr(f, 30)), updatedAt: e?.updatedAt ? farStr(e.updatedAt, 40) : null });
+
+route('GET', /^\/api\/peers\/(?<machine>[^/]+)\/vault$/, async (req, _res, { params, state }) => {
+  const peer = peerOnly(req, state, params);
+  let out;
+  try { out = await passOn(state, peer, 'GET', '/api/vault', { timeoutMs: 10000 }); } catch (err) { throw peerFailure(err, peer); }
+  if (!Array.isArray(out?.entries)) throw httpError(502, 'PEER_BAD_ANSWER', `「${peer.name}」没有回它的保险箱条目`);
+  return { entries: out.entries.slice(0, 500).map(farVaultEntry) };
+});
+
+route('POST', /^\/api\/peers\/(?<machine>[^/]+)\/vault$/, async (req, _res, { params, body, state }) => {
+  const peer = peerOnly(req, state, params);
+  const values = body?.values && typeof body.values === 'object' && !Array.isArray(body.values) ? body.values : {};
+  if (!String(body?.name || '').trim() || !Object.keys(values).length) throw httpError(400, 'NOTHING_TO_SAVE', 'body needs name and values');
+  let out;
+  try { out = await passOn(state, peer, 'POST', '/api/vault', { body: { name: body.name, site: body.site || '', values } }); } catch (err) { throw peerFailure(err, peer); }
+  const entry = farVaultEntry(out?.entry);
+  await audit({ kind: 'peer.vault', machine: peer.name, action: 'save', name: entry.name, fields: entry.fields });
+  return { entry };
+});
 
 route('GET', /^\/api\/peers\/(?<machine>[^/]+)\/routines$/, async (req, _res, { params, state }) => {
   const peer = peerOnly(req, state, params);

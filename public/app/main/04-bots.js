@@ -737,6 +737,65 @@ function restoreChatPlace(place, key) {
   else jumpChat(place.top);
 }
 messagesEl?.addEventListener('scroll', () => { chatStick = nearBottom(); }, { passive: true });
+/*
+ * 到最新的消息 (1.5.91): a long chat had no way down but the wheel. A round button at the foot of the
+ * messages, there only when the reader is more than about a screen up; it counts the replies that came
+ * meanwhile (the page never pulls a reader down who is reading further up).
+ */
+const jumpBtn = $('jump-bottom');
+let jumpBase = null; // where the list ended when the reader left the bottom: {key, ts}
+let jumpLive = 0;    // replies drawn since, not yet in the list the page keeps
+const JUMP_REPLY = '.row.assistant:not(.typing-row):not(.card-row), .row.gbot:not(.typing-row)';
+function chatGap() { return messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight; }
+/** Far enough up for the button: about a screen, never less than 400px. */
+function farFromBottom(gap, height) { return gap > Math.max(400, height); }
+/** The replies in a list after a time (what the reader has not seen): not their own lines, not tool steps. */
+function repliesAfter(list, ts, group) {
+  return (list || []).filter((m) => m && String(m.ts || '') > String(ts || '') && (group ? m.from !== 'user' && (m.kind || 'message') === 'message' : m.role === 'assistant')).length;
+}
+function refreshJump() {
+  if (!jumpBtn) return;
+  const key = messagesEl.dataset.shown || '';
+  const list = (isGroupMode() ? state.groupMessages : state.messages) || [];
+  if (nearBottom()) { jumpBase = null; jumpLive = 0; }
+  else if (!jumpBase || jumpBase.key !== key) { jumpBase = { key, ts: String(list.length ? list[list.length - 1].ts || '' : '') }; jumpLive = 0; }
+  jumpBtn.hidden = !farFromBottom(chatGap(), messagesEl.clientHeight);
+  const fresh = jumpBase ? repliesAfter(list, jumpBase.ts, isGroupMode()) + jumpLive : 0;
+  const count = $('jump-count');
+  count.hidden = !fresh;
+  count.textContent = fresh > 99 ? '99+' : String(fresh);
+  jumpBtn.title = fresh ? `${fresh} 条新消息` : '到最新的消息';
+}
+/** Down: close by it glides, from far up it is there at once (no sliding through a whole chat). */
+function jumpToBottom() {
+  if (chatGap() > messagesEl.clientHeight * 3) jumpChat(messagesEl.scrollHeight);
+  else messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: 'smooth' });
+  chatStick = true;
+}
+let jumpFrame = 0;
+const refreshJumpSoon = () => { if (!jumpFrame) jumpFrame = requestAnimationFrame(() => { jumpFrame = 0; refreshJump(); }); };
+jumpBtn?.addEventListener('click', jumpToBottom);
+messagesEl?.addEventListener('scroll', refreshJumpSoon, { passive: true });
+if (messagesEl && typeof MutationObserver === 'function') {
+  new MutationObserver((records) => {
+    const isRow = (n, sel) => n.nodeType === 1 && n.matches(sel);
+    // Drawn again (rows taken away): the list the page keeps has them now. Else: a reply drawn as it arrives.
+    if (records.some((r) => [...r.removedNodes].some((n) => isRow(n, '.row:not(.typing-row)')))) jumpLive = 0;
+    else if (jumpBase) for (const r of records) for (const n of r.addedNodes) if (isRow(n, JUMP_REPLY)) jumpLive += 1;
+    refreshJumpSoon();
+  }).observe(messagesEl, { childList: true });
+}
+// End / Home on the keyboard, when nothing is being typed into.
+document.addEventListener('keydown', (event) => {
+  if ((event.key !== 'End' && event.key !== 'Home') || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  const at = document.activeElement;
+  if (at && at !== document.body && at !== jumpBtn && !messagesEl.contains(at)) return;
+  if (at && (at.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName))) return;
+  if (!messagesEl.firstChild || messagesEl.scrollHeight <= messagesEl.clientHeight) return;
+  event.preventDefault();
+  if (event.key === 'End') jumpToBottom(); else jumpChat(0);
+});
+
 // A picture or video that loads after the chat was drawn: still at the bottom if the reader was.
 for (const type of ['load', 'loadedmetadata']) messagesEl?.addEventListener(type, () => { if (chatStick) jumpChat(messagesEl.scrollHeight); }, true);
 

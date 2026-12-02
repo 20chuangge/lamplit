@@ -639,11 +639,24 @@ async function saveNewVaultEntry() {
   } catch (err) { toast(`保存失败：${err.message}`, true); }
 }
 
+/** The machine a login card's bot works on, when it is not this one (1.5.91): its vault is the one that bot reads. */
+function loginCardMachine(item) {
+  const far = remoteOf(item.from) || remoteOf(item.botId) || remoteOf(isGroupMode() ? state.groupId : state.botId);
+  return far ? far.machine : '';
+}
+/** Was this card's login saved after the bot asked? A card asked again later (the first try did not work) is a form again. */
+function loginCardSaved(entries, name, askedAt) {
+  const asked = Date.parse(askedAt || '');
+  return (entries || []).some((e) => e.name === name && !(asked && Date.parse(e.updatedAt || '') < asked));
+}
+
 /** The bot asked for a login: a form whose values go to the vault, never the chat. */
 function loginCard(item) {
   const args = safeArgs(item.args) || {};
   const name = String(args.name || '这个网站');
   const fields = (Array.isArray(args.fields) && args.fields.length ? args.fields : ['账号', '密码']).map(String);
+  const machine = loginCardMachine(item); // '' = this machine
+  const vaultUrl = machine ? `/api/peers/${encodeURIComponent(machine)}/vault` : '/api/vault';
   const card = el('div', 'takeover-card login-card');
   card.appendChild(el('div', 'takeover-title', `登录「${name}」`));
   if (args.site) card.appendChild(el('div', 'row-note', hostOfUrl(args.site)));
@@ -670,10 +683,10 @@ function loginCard(item) {
     if (!Object.keys(values).length) { toast('先填写', true); return; }
     save.disabled = true;
     try {
-      await api('/api/vault', { method: 'POST', body: { name, site: args.site || '', values } });
+      await api(vaultUrl, { method: 'POST', body: { name, site: args.site || '', values } });
       inputs.forEach((i) => { i.value = ''; });
       done();
-      loadVault().catch(() => {});
+      if (!machine) loadVault().catch(() => {});
       const input = $('composer');
       input.value = `已把「${name}」的登录信息存进保险箱，继续`;
       await send();
@@ -688,10 +701,11 @@ function loginCard(item) {
   row.appendChild(save);
   row.appendChild(self);
   card.appendChild(row);
-  card.appendChild(el('div', 'row-note', '填的内容加密存在这台机器上，不会出现在聊天里，也不会发给 AI 模型。'));
-  // Already saved (after a reload, or saved in settings): show that instead of the form.
-  const check = (entries) => { if ((entries || []).some((e) => e.name === name)) done(); };
-  if (state.vault) check(state.vault); else loadVault().then(check).catch(() => {});
+  card.appendChild(el('div', 'row-note', machine ? '填的内容加密存在这个助手所在的那台机器上，不会出现在聊天里，也不会发给 AI 模型。' : '填的内容加密存在这台机器上，不会出现在聊天里，也不会发给 AI 模型。'));
+  // Already saved since the bot asked (after a reload): show that instead of the form. Where the bot reads it.
+  const check = (entries) => { if (loginCardSaved(entries, name, item.ts)) done(); };
+  if (machine) api(vaultUrl).then((r) => check(r.entries)).catch(() => {});
+  else if (state.vault) check(state.vault); else loadVault().then(check).catch(() => {});
   return card;
 }
 

@@ -72,7 +72,7 @@ export async function fewerStepsChecks({ check, toolsMod, readText }) {
     // --- a stand-in browser -------------------------------------------------------------------------
     const src = await readText('../src/tools.mjs');
     check('STEP68-5 a click, typing, a key and an upload return the page after them (the snapshot\'s content, fresh refs); browser_steps does several in one call and comes with browser_open like the other page tools',
-      src.includes('run: async (args, ctx) => withPage(browserManager(ctx), await browserManager(ctx).click(args)),') && src.includes('withPage(browserManager(ctx), await browserManager(ctx).type(args))')
+      src.includes('return withPage(browserManager(ctx), await browserManager(ctx).click(args));') && src.includes('withPage(browserManager(ctx), await browserManager(ctx).type(args))')
       && src.includes('withPage(browserManager(ctx), await browserManager(ctx).press(args))') && src.includes('withPage(browserManager(ctx), await browserManager(ctx).upload(args, abs))')
       && Boolean(reg.get('browser_steps')) && reg.isGranted({ tools: ['browser_open'] }, 'browser_steps') && !reg.isGranted({ tools: ['fs_read'] }, 'browser_steps'));
 

@@ -423,6 +423,29 @@ export function toHumanWords(text) {
   return String(text ?? '').replace(/人类|用户(?![名量数群体界协账])/g, '你');
 }
 
+// 1.5.97: on a web page too, a button that deletes or pays is asked first - however it is pressed (12-02: on a
+// server that runs freely, a published post's Delete was pressed from a page script, with no card).
+const WEB_HARD = [
+  ['delete', /删除|清空|注销账|\bdelete\b/i],
+  ['pay', /支付|付款|购买|下单|提交订单|充值|\b(pay|buy now|purchase|place order|checkout)\b/i],
+];
+const WEB_HARD_LABEL = { delete: '删除', pay: '付款' };
+/** What pressing a control with these words does, when it is one of the two: 'delete' | 'pay' | ''. A long text is not a button. */
+export function webHardKind(words) {
+  const w = String(words || '').replace(/\s+/g, ' ').trim();
+  if (!w || w.length > 40) return '';
+  return (WEB_HARD.find(([, re]) => re.test(w)) || [''])[0];
+}
+/** A page script that presses, submits or sends something and names such a control: the same two kinds. Reading is not pressing. */
+export function evalHardKind(expression) {
+  const src = String(expression || '');
+  if (!/\.click\s*\(|\.submit\s*\(|dispatchEvent\s*\(|\bfetch\s*\(|XMLHttpRequest|sendBeacon/.test(src)) return '';
+  return (WEB_HARD.find(([, re]) => re.test(src)) || [''])[0];
+}
+const webHardAsk = (kind, what) => ({ risk: RISK.HIGH, alwaysAsk: true, webKind: kind, reason: `在网页上${what}：${WEB_HARD_LABEL[kind]}每次都先问你` });
+// The page's own 「确定删除？」 right after a yes is the same answer (two minutes, this turn).
+const webHardCovered = (ctx, kind) => ctx?.webHardOk?.kind === kind && Date.now() - ctx.webHardOk.at < 120000;
+
 /** 1.5.96: a paid side service that worked, or said its account is empty - the hub tells the human on the page. */
 function noteService(deps, kind, err, service) {
   try {
@@ -1321,6 +1344,7 @@ export function createRegistry(deps) {
     name: 'browser_click',
     description:
       'Click an element by ref from the latest snapshot ("@e3") or by CSS selector. Uses real mouse events at the element centre, then waits for the page to settle. ' +
+      'What the click opened (a menu, a dialog) is in the returned page, its rows marked new: true - click those by ref, never with a page script. changed: false means nothing happened: follow the hint. ' +
       'MEDIUM risk because a click can submit a form or start a payment.',
     risk: RISK.MEDIUM,
     parameters: {
@@ -1328,10 +1352,23 @@ export function createRegistry(deps) {
       properties: {
         ref: { type: 'string', description: 'Element ref from browser_snapshot, e.g. "@e3".' },
         selector: { type: 'string', description: 'CSS selector, used when you have no ref.' },
+        hover: { type: 'boolean', description: 'true = only rest the mouse on it, do not press: for a menu that opens on hover.' },
       },
       additionalProperties: false,
     },
-    run: async (args, ctx) => withPage(browserManager(ctx), await browserManager(ctx).click(args)),
+    // 1.5.97: what the click would press, known before it is pressed.
+    async escalate(args, ctx) {
+      let name = '';
+      try { const t = await browserManager(ctx).resolveTarget(args || {}); name = t?.ok ? String(t.target?.name || '') : ''; } catch { /* no page yet: nothing to press */ }
+      const kind = webHardKind(name);
+      if (!kind || webHardCovered(ctx, kind)) return null;
+      if (ctx) ctx.webHardAsked = kind;
+      return webHardAsk(kind, `点「${name.trim().slice(0, 30)}」`);
+    },
+    run: async (args, ctx) => {
+      if (ctx?.webHardAsked) { ctx.webHardOk = { kind: ctx.webHardAsked, at: Date.now() }; delete ctx.webHardAsked; }
+      return withPage(browserManager(ctx), await browserManager(ctx).click(args));
+    },
   });
 
   add({
@@ -1402,9 +1439,23 @@ export function createRegistry(deps) {
       required: ['steps'],
       additionalProperties: false,
     },
+    // 1.5.97: a click among the steps that deletes or pays makes the whole call that kind of step.
+    async escalate(args, ctx) {
+      for (const s of (Array.isArray(args?.steps) ? args.steps : []).slice(0, BROWSER_STEPS_MAX)) {
+        if (String(s?.do || '') !== 'click') continue;
+        let name = '';
+        try { const t = await browserManager(ctx).resolveTarget(s); name = t?.ok ? String(t.target?.name || '') : ''; } catch { /* not on the page yet */ }
+        const kind = webHardKind(name);
+        if (!kind || webHardCovered(ctx, kind)) continue;
+        if (ctx) ctx.webHardAsked = kind;
+        return webHardAsk(kind, `点「${name.trim().slice(0, 30)}」`);
+      }
+      return null;
+    },
     async run(args, ctx) {
       const steps = (Array.isArray(args?.steps) ? args.steps : []).slice(0, BROWSER_STEPS_MAX);
       if (!steps.length) throw toolError('BAD_ARGS', 'browser_steps needs "steps": a list of click / type / press actions');
+      if (ctx?.webHardAsked) { ctx.webHardOk = { kind: ctx.webHardAsked, at: Date.now() }; delete ctx.webHardAsked; }
       const mgr = browserManager(ctx);
       const done = [];
       let stoppedAt = null;
@@ -1531,7 +1582,17 @@ export function createRegistry(deps) {
       required: ['expression'],
       additionalProperties: false,
     },
-    run: (args, ctx) => browserManager(ctx).evaluate(args),
+    // 1.5.97: a script that presses Delete or Pay is that press.
+    escalate(args, ctx) {
+      const kind = evalHardKind(args?.expression);
+      if (!kind || webHardCovered(ctx, kind)) return null;
+      if (ctx) ctx.webHardAsked = kind;
+      return webHardAsk(kind, '用页面脚本点按钮或提交');
+    },
+    run: (args, ctx) => {
+      if (ctx?.webHardAsked) { ctx.webHardOk = { kind: ctx.webHardAsked, at: Date.now() }; delete ctx.webHardAsked; }
+      return browserManager(ctx).evaluate(args);
+    },
   });
 
   add({

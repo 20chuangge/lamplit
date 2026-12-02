@@ -831,21 +831,42 @@ const SNAPSHOT_EXPRESSION = `(() => {
     return el.tagName.toLowerCase();
   };
 
-  const SELECTOR = 'a[href],button,input,textarea,select,summary,[role="button"],[role="link"],[role="checkbox"],[role="tab"],[role="menuitem"],[contenteditable=""],[contenteditable="true"],[onclick]';
+  const SELECTOR = 'a[href],button,input,textarea,select,summary,[role="button"],[role="link"],[role="checkbox"],[role="tab"],[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"],[role="option"],[role="switch"],[role="radio"],[contenteditable=""],[contenteditable="true"],[onclick]';
 
   if (!window.__assistRefs) window.__assistRefs = [];
   const refs = window.__assistRefs;
+  const hadRefs = refs.length > 0;
 
-  const elements = [];
-  for (const el of document.querySelectorAll(SELECTOR)) {
+  // 1.5.97: what a person would press but the page marks with nothing. A menu's rows are often plain
+  // divs (12-02: a post's 「⋯」 menu opened, and its Delete row was in the text but had no ref, so the bot
+  // could only reach it with a page script). The pointer cursor is what tells a person; the outermost
+  // element that has it stands for the row.
+  const marked = new Set(document.querySelectorAll(SELECTOR));
+  const pool = [...marked];
+  let scanned = 0;
+  for (const el of (document.body ? document.body.querySelectorAll('div,span,li,td,p,img,svg,i') : [])) {
+    if (scanned++ > 6000 || pool.length > 1500) break;
+    if (marked.has(el)) continue;
+    if (getComputedStyle(el).cursor !== 'pointer') continue;
+    const up = el.parentElement;
+    if (up && getComputedStyle(up).cursor === 'pointer') continue;
+    if (el.closest(SELECTOR)) continue;
+    if (String(el.innerText || '').trim().length > 80) continue; // a whole card is not a button
+    pool.push(el);
+  }
+  if (pool.length > marked.size) pool.sort((a, b) => (a.compareDocumentPosition(b) & 4 ? -1 : 1));
+
+  const all = [];
+  for (const el of pool) {
     if (!visible(el)) continue;
     let index = refs.indexOf(el);
+    const fresh = index === -1 && hadRefs; // it appeared since the last snapshot: what the last action opened
     if (index === -1) {
-      if (refs.length > 800) refs.length = 0;
+      if (refs.length > 800 && !all.length) refs.length = 0;
       refs.push(el);
       index = refs.length - 1;
     }
-    elements.push({
+    all.push({
       ref: '@e' + (index + 1),
       tag: el.tagName.toLowerCase(),
       role: roleOf(el),
@@ -853,8 +874,15 @@ const SNAPSHOT_EXPRESSION = `(() => {
       visible: true,
       disabled: Boolean(el.disabled),
       type: el.getAttribute('type') || null,
+      ...(fresh ? { new: true } : {}),
     });
-    if (elements.length >= MAX_ELEMENTS) break;
+  }
+  // Over the cap, what just appeared is kept first: a menu is drawn at the end of a long page.
+  let elements = all;
+  if (all.length > MAX_ELEMENTS) {
+    const keep = new Set(all.filter((e) => e.new).slice(0, 80));
+    for (const e of all) { if (keep.size >= MAX_ELEMENTS) break; keep.add(e); }
+    elements = all.filter((e) => keep.has(e));
   }
 
   // Text: walk the live DOM, skipping code-bearing nodes and inserting newlines
@@ -922,7 +950,7 @@ function resolveExpression({ ref, selector }) {
   const r = el.getBoundingClientRect();
   if (r.width === 0 && r.height === 0) return { ok: false, code: 'ELEMENT_NOT_VISIBLE', message: 'the element has no layout box (hidden or zero-sized)' };
   const name = (el.getAttribute('aria-label') || el.innerText || el.value || el.getAttribute('placeholder') || el.name || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
-  return { ok: true, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2),
+  return { ok: true, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), w: Math.round(r.width), h: Math.round(r.height),
            tag: el.tagName.toLowerCase(), name, editable: !el.disabled && !el.readOnly,
            isContentEditable: Boolean(el.isContentEditable) };
 })()`;
@@ -1517,6 +1545,34 @@ class BrowserManager {
     }
   }
 
+  /** A cheap mark of what the page shows, to tell whether a press changed anything. '' when it cannot be read. */
+  async pageMark() {
+    const res = await this.evaluateRaw(`(() => { const b = document.body; if (!b) return '';
+      return [location.href, b.innerHTML.length, b.querySelectorAll(':checked').length].join('|'); })()`).catch(() => null);
+    return res?.ok && typeof res.value === 'string' ? res.value : '';
+  }
+
+  /**
+   * 1.5.97: a press that changed nothing says so, and counts the tries on that same control - on 12-02 a
+   * bot pressed one menu button again and again for minutes, each answer said ok, and its turn ran out.
+   */
+  async clickEffect(before, target, hover) {
+    const after = await this.pageMark();
+    if (!before || !after || before !== after) { this.deadClick = null; return {}; }
+    const key = [target.tag, target.name, target.x, target.y].join('|');
+    const tries = this.deadClick?.key === key ? this.deadClick.tries + 1 : 1;
+    this.deadClick = { key, tries };
+    return {
+      changed: false,
+      sameTries: tries,
+      hint: tries >= 2
+        ? 'Nothing on the page changed, for the second time on this same control. Stop trying it: call request_takeover and ask the human to press it for you (say which button), then go on from the page they leave.'
+        : hover
+          ? 'Nothing on the page changed after resting the mouse on it. Take a browser_screenshot and look (image_view) before another try.'
+          : 'Nothing on the page changed after this click. If it is a menu button, try once with hover: true (some menus open when the mouse rests on them); otherwise take a browser_screenshot and look. Do not repeat the same click.',
+    };
+  }
+
   async click(args) {
     try {
       await this.ensureSession();
@@ -1524,10 +1580,27 @@ class BrowserManager {
       if (!resolved.ok) return resolved;
       const page = await this.ensurePage();
       const { x, y, tag, name } = resolved.target;
+      // A field only takes the cursor when it is clicked: that is not "nothing happened".
+      const field = /^(input|textarea|select)$/.test(tag) || resolved.target.isContentEditable;
+      const before = field ? '' : await this.pageMark();
 
       // Real input events, not el.click(): sites that check isTrusted work.
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none', buttons: 0 });
+      // 1.5.97: the mouse arrives the way a hand moves it - from beside the element, then a short rest on
+      // it - so a control that wakes on hover (mouseenter) is awake when it is pressed.
+      const move = (mx, my) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: Math.max(0, mx), y: Math.max(0, my), button: 'none', buttons: 0 });
+      await move(x - Math.min(200, (resolved.target.w || 0) / 2) - 12, y - Math.min(120, (resolved.target.h || 0) / 2) - 8); // from outside it
+      await sleep(30);
+      await move(x - 4, y - 3);
+      await sleep(30);
+      await move(x, y);
+      if (args?.hover) {
+        // Only rest on it: a menu that opens on hover, and that a press would close again.
+        await sleep(450);
+        return { ok: true, hovered: { tag, name, x, y }, ...(await this.clickEffect(before, { tag, name, x, y }, true)) };
+      }
+      await sleep(90);
       await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+      await sleep(40);
       await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
 
       // A click can navigate or fetch; wait for the dust to settle but never
@@ -1542,6 +1615,7 @@ class BrowserManager {
         clicked: { tag, name, x, y },
         url: location?.url || '',
         title: location?.title || '',
+        ...(await this.clickEffect(before, { tag, name, x, y }, false)),
       };
     } catch (err) {
       return browserFailure(err);

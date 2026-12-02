@@ -341,6 +341,7 @@ async function main() {
     await stage('1.5.91: a deleted bot leaves nothing to come back, called off is not failed', async () => (await import('./smoke-fix-1591.mjs')).fix1591Checks({ check, readText }));
     await stage('1.5.94: what waits is in the title, a draft stays with its chat, a name that says what it does', async () => (await import('./smoke-fix-1594.mjs')).fix1594Checks({ check, readText }));
     await stage('1.5.96: an empty side account is told, an unseen picture is not vouched for, a redo is checked first', async () => (await import('./smoke-fix-1596.mjs')).fix1596Checks({ check, readText }));
+    await stage('1.5.97: a menu of plain rows can be pressed, delete and pay on a page are asked, a busy bot says what it will do, a long job gets a checklist', async () => (await import('./smoke-fix-1597.mjs')).fix1597Checks({ check, readText }));
     await stage('1.5.95: a scheduled draft is sent with one click, a hand-off always says how it stands, the board says what is at work', async () => (await import('./smoke-fix-1595.mjs')).fix1595Checks({ check, readText }));
     await stage('1.5.93: the step at hand can be stopped in words, the short line is not repeated', async () => (await import('./smoke-fix-1593.mjs')).fix1593Checks({ check, readText }));
     await stage('1.5.92: the bot offers the form itself, a service key goes where it is used, the reply is followed down', async () => (await import('./smoke-fix-1592.mjs')).fix1592Checks({ check, readText }));
@@ -10481,13 +10482,14 @@ async function scenarioCalm1540() {
         && s.ev.some((e) => e.type === 'message' && e.aside && e.text === '好，手上这一步停了，我按你说的来。') && said94.some((m) => m.kind === 'assistant' && m.text === '好，手上这一步停了，我按你说的来。'),
         JSON.stringify({ said, aborted: sig?.aborted, took, status: r.status, ran: s.ran, lastUser }));
 
-      const k = harness({ id: 'c93ack', onCard: () => {}, script: [say('不该问到模型')] });
+      const k = harness({ id: 'c93ack', onCard: () => {}, script: [say('好，这一步结束就换成这个字体。'), say('好，这一步结束就把标题放大。')] });
       k.rt.active.set('turn_ack', { controller: new AbortController(), botId: 'c93ack', task: '做封面', startedAt: Date.now(), steps: 1, step: null, last: '', inbox: [], depth: 0 });
       const lines = [];
       for (const text of ['按照这个字体来', '标题再大一点', '上一步那个先别做，等我看完']) lines.push((await k.rt.aside({ botId: 'c93ack', text, busy: k.rt.busyTurn('c93ack') })).text);
-      check('ACK93-3 the short line of a busy bot is not said twice running, and words that speak of stopping without being a stop are told how to stop now; the first one is as it was; none of them asks the model',
-        JSON.stringify(lines) === JSON.stringify(['收到，这一步做完就看。','也收到了，和上一条一起看。', '收到，这一步做完就看。要现在就停下，发一个「停」。'])
-        && k.calls() === 0 && k.rt.active.get('turn_ack').inbox.length === 3 && !k.rt.active.get('turn_ack').redirected,
+      // 1.5.97: words that tell it to do something get a sentence on what it will do (the model's), not the short line.
+      check('ACK93-3 a busy bot told to do something says what it will do (1.5.97), and words that speak of stopping without being a stop are told how to stop now, with no model call',
+        JSON.stringify(lines) === JSON.stringify(['好，这一步结束就换成这个字体。', '好，这一步结束就把标题放大。', '收到，这一步做完就看。要现在就停下，发一个「停」。'])
+        && k.calls() === 2 && k.rt.active.get('turn_ack').inbox.length === 3 && !k.rt.active.get('turn_ack').redirected,
         JSON.stringify({ lines, calls: k.calls() }));
 
       // 1.5.94: the same words said in a group cut the step of that group's turn at work here, and the answer is said in the group.

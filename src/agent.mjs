@@ -821,6 +821,18 @@ export function joinParts(parts) {
   return `（用户几秒内连着发了 ${list.length} 条消息，合起来看，是同一件事：）\n\n${list.map((p, i) => `【第 ${i + 1} 条】\n${p}`).join('\n\n')}`;
 }
 /** Does the human ask something (progress, why, a question) - worth a real answer - or just add to the work? */
+/**
+ * 1.5.97: words that tell a working bot to do something (a new requirement, a change of mind) - not a
+ * bare 好 / 谢谢, not files alone. 12-02: 「删掉重发」 was answered 「也收到了，和上一条一起看。」, which says nothing.
+ */
+export function tellsToDo(text) {
+  const t = String(text || '').replace(/\[附件\][\s\S]*$/, '').replace(/（见附件）/g, '').trim();
+  if (t.length < 2) return false;
+  return !/^(好的?|好吧|嗯+|行|可以|ok(ay)?|谢谢你?|多谢|收到|辛苦了?|知道了|明白了?|没事了?)[。.!！~～]*$/i.test(t);
+}
+/** How many steps into a job with no checklist the bot is asked to make one (1.5.97). */
+export const BOARD_AT_STEP = 5;
+export const boardNote = (steps) => `（系统）这件事已经做了 ${steps} 步，还没有任务清单，用户看不到你做到哪了。现在先调用 task_plan 把这件事的步骤列出来（已经做完的也写进去，列完马上用 task_step 标成 done），然后接着做。只差一两步就做完的话不用列，直接做完。`;
 export function asksSomething(text) {
   const t = String(text || '').replace(/\[附件\][\s\S]*$/, '').trim();
   if (!t) return false;
@@ -1943,7 +1955,9 @@ export class AgentRuntime {
       ? `收到。「${busy.memberName}」正在「${busy.machine}」上处理，已经 ${secs(now - busy.startedAt)}；它答完后，群里接着处理你这条。`
       : busy ? BUSY_ACK : '收到。';
     // Not a question (files, a new requirement, a schedule): the turn reads it before its next step; no model call.
-    if (busy && !texts.some(asksSomething)) {
+    // 1.5.97: not when they tell it to do something (its own chat): that gets a sentence on what it will do.
+    const told = busy && !busy.remote && !group?.id && texts.some(tellsToDo) && busyAckLine(0, texts.join(' ')) !== BUSY_ACK_STOP;
+    if (busy && !told && !texts.some(asksSomething)) {
       answer = plain();
       // 1.5.93: not the same line twice running for one turn (12-02: two 「收到，这一步做完就看。」 in a row, the second
       // to 「上一步停」), and words that speak of stopping are told how to stop now (not in a group, where 「停」 does not stop).
@@ -1963,6 +1977,7 @@ export class AgentRuntime {
           group?.id ? `这是群「${group.name || ''}」：你在群里替大家做一件事时，用户在群里又发来一条消息。现在不能用任何工具，只用一两句话直接在群里回答他。` : '你正在做一件事，用户在你干活时发来一条消息。现在不能用任何工具，只用一两句话直接回答他。',
           '他问进度、为什么慢：只按「你此刻实际在做的」那一行说在做什么、做了多久；可以按那个工具和参数解释为什么要这么久（例如在下载、在编译、在等网页）。用户交给你的事只是他的原话，没写在那一行里的就是还没做，不能说成正在做。不要编造状态里没有的信息。',
           '他让你停下、改做法或补充要求：说你会在当前这一步结束后照办（这条消息已经转给手上的那件事）；要立刻停，告诉他点输入框旁边的停止按钮。',
+          told ? '这一条是他给的新要求或改了主意：用一句话说清你接下来会做什么——用自己的话说出是哪件事、打算怎么做，并说明是手上这一步结束后就做。不要照抄他的话，不要只说「收到」，不能说成已经做了。' : '',
           '他问的和手上的事无关：简短回答；需要动手的，说做完手上的事再来。',
           '',
           status,
@@ -2618,6 +2633,7 @@ export class AgentRuntime {
       // 「到了上限，我接着做」 with steps to spare (1.5.66, s6): told once to go on; the steps left, said once near the end.
       let goOnNudged = false;
       let stepsNoted = false;
+      let boardNoted = false;
       // Exact repeats of the same call (name + arguments) mean it is stuck.
       const recentCalls = [];
       let stuck = null;
@@ -2977,6 +2993,13 @@ export class AgentRuntime {
           await this.record(bot.id, { kind: 'assistant', text: note, turnId, source, system: true });
           this.bus.emit({ type: 'message', ...baseEvent, text: note, final: true, system: true });
           break;
+        }
+        // 1.5.97: five steps into a job of its own with no checklist: asked once to make one (the same job
+        // sometimes had a board and sometimes none - the model decided, and long jobs ran with nothing to see).
+        if (!boardNoted && steps === BOARD_AT_STEP && direct && !groupContext && !this.activeTask(bot.id)
+          && !receipts.some((r) => SOLO_TASK_TOOLS.includes(r?.name))) {
+          boardNoted = true;
+          messages.push({ role: 'user', content: boardNote(steps) });
         }
         // How many steps are left, said once near the end (1.5.66): it never has to guess it is at the limit.
         if (!stepsNoted && maxSteps > STEPS_LEFT_NOTE * 3 && maxSteps - steps === STEPS_LEFT_NOTE) {

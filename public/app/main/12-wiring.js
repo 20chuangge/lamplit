@@ -539,6 +539,15 @@ function wireChrome() {
       const title = card.querySelector('.takeover-title');
       if (title) title.textContent = '已处理 · 接管屏幕';
     });
+    // 1.5.90: the card says what to do; the line next to it that only says the same again is not shown twice.
+    rows.forEach((row, i) => {
+      const reason = row.querySelector('.takeover-card:not(.login-card) .takeover-reason')?.textContent?.trim();
+      if (!reason) return;
+      for (const near of rows.slice(Math.max(0, i - 2), i + 3)) {
+        if (near === row || near.classList.contains('user') || near.querySelector('.takeover-card')) continue;
+        if (saidOnTakeoverCard(near.querySelector('.bubble')?.textContent, reason)) near.classList.add('said-on-card');
+      }
+    });
   };
   new MutationObserver(() => { clearTimeout(settleTimer); settleTimer = setTimeout(settleTakeoverCards, 60); }).observe(messagesEl, { childList: true });
   $('botedit-avatar').addEventListener('click', () => {

@@ -40,6 +40,16 @@ export function isPrivateIp(ip) {
 }
 
 /**
+ * What an assistant is told when an address is refused (1.5.90). With a real model, 12-02: the old text ended
+ * 「set ALLOW_PRIVATE=1 to allow it」 and the assistant passed that on to the human word for word - a variable
+ * no person using the app can set, as if it were a switch they had forgotten. The refusal now says what it is
+ * and what to tell the human; the variable (for tests, a NAS) stays in the docs.
+ */
+export function privateBlockedText(host) {
+  return `${host} is on this computer or inside the home network. An assistant's browser and fetches never open such addresses - a protection of the app that is always on, not a setting. Do not tell the human to switch anything on, and do not name an error code or a variable: say in plain words that an address inside the home network cannot be opened from here, and go on with what can be done another way.`;
+}
+
+/**
  * Throws PRIVATE_HOST_BLOCKED when the URL's host is, or resolves to, a private
  * address. `lookup(host)` -> [{address}] is injectable for tests.
  */
@@ -54,7 +64,7 @@ export async function assertPublicUrl(url, { lookup = (host) => dns.lookup(host,
   // new URL() already turns 2130706433 and 0x7f.1 into 127.0.0.1.
   const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
   if (!host || host === 'localhost' || host.endsWith('.localhost')) {
-    throw guardError('PRIVATE_HOST_BLOCKED', `${host || url} is this computer`);
+    throw guardError('PRIVATE_HOST_BLOCKED', privateBlockedText(host || url));
   }
   let addresses;
   if (net.isIP(host)) addresses = [host];
@@ -66,7 +76,7 @@ export async function assertPublicUrl(url, { lookup = (host) => dns.lookup(host,
     }
   }
   if (!addresses.length || addresses.some(isPrivateIp)) {
-    throw guardError('PRIVATE_HOST_BLOCKED', `${host} points into the home network or this computer (set ALLOW_PRIVATE=1 to allow it)`);
+    throw guardError('PRIVATE_HOST_BLOCKED', privateBlockedText(host));
   }
 }
 

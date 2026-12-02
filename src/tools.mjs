@@ -59,7 +59,7 @@ function sameSite(a, b) {
 }
 import { getBrowserManager } from './browser.mjs';
 import { grantsForNewBot, isRequestable } from './abilities.mjs';
-import { fetchPublic } from './netguard.mjs';
+import { fetchPublic, privateBlockedText } from './netguard.mjs';
 import { realPathOf } from './realpath.mjs';
 import { readInside, writeInside, mkdirInside } from './safefs.mjs';
 import { turnWriteAside, BOT_MADE } from './keepuploads.mjs';
@@ -1144,7 +1144,7 @@ export function createRegistry(deps) {
   add({
     name: 'http_fetch',
     description:
-      'HTTP GET/POST a public URL. Private networks (localhost, 10/8, 192.168/16, 172.16/12, link-local) are blocked unless ALLOW_PRIVATE=1. A POST to the internet sends something out: the human sees it as a draft first.',
+      'HTTP GET/POST a public URL. Private networks (localhost, 10/8, 192.168/16, 172.16/12, link-local) are never fetched. A POST to the internet sends something out: the human sees it as a draft first.',
     risk: RISK.MEDIUM,
     // The outgoing gate (1.5.45): a POST to an address on the internet (a webhook, a form) goes out.
     outgoing: {
@@ -1181,7 +1181,7 @@ export function createRegistry(deps) {
       if (isPrivateHost(target.hostname) && process.env.ALLOW_PRIVATE !== '1') {
         throw toolError(
           'PRIVATE_HOST_BLOCKED',
-          `${target.hostname} is a private or loopback address. Set ALLOW_PRIVATE=1 to allow LAN fetches.`,
+          privateBlockedText(target.hostname),
         );
       }
 

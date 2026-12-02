@@ -693,3 +693,16 @@ function replyGroupHint(data) {
 function clearReplyRows() {
   for (const [key, row] of replyRows) if (row.classList.contains('resolved')) replyRows.delete(key);
 }
+
+/**
+ * Is this line only what a takeover card beside it already says (1.5.90)? 「需要你接管一下屏幕：<原因> 点下面的
+ * 「接管屏幕」…」 and 「等你接管屏幕：<原因>」 - the app's own two lines, with the card's reason and nothing else.
+ */
+function saidOnTakeoverCard(text, reason) {
+  const said = String(text || '').replace(/\s+/g, ' ').trim();
+  const why = String(reason || '').replace(/\s+/g, ' ').trim();
+  if (!said || !why) return false;
+  const head = said.match(/^(需要你接管一下屏幕|等你接管屏幕)：/); // patterns, not page text
+  if (!head || !said.slice(head[0].length).startsWith(why)) return false;
+  return /^\s*(点下面的「接管屏幕」，弄好后点「我弄好了，继续」。)?\s*$/.test(said.slice(head[0].length + why.length));
+}

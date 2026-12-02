@@ -34,7 +34,7 @@ import { fileURLToPath } from 'node:url';
 import { P, readJsonSync, writeJsonSyncAtomic, hubTmp } from './store.mjs';
 import { childEnv } from './childenv.mjs';
 import { MiniWebSocket } from './ws-client.mjs';
-import { assertPublicUrl } from './netguard.mjs';
+import { assertPublicUrl, privateBlockedText } from './netguard.mjs';
 import { saveInside, mkdirInside, copyInside } from './safefs.mjs';
 
 // ---------------------------------------------------------------------------
@@ -1458,7 +1458,7 @@ class BrowserManager {
     if (isPrivateHostname(url) && process.env.ALLOW_PRIVATE !== '1') {
       return errorResult(
         'PRIVATE_HOST_BLOCKED',
-        `${new URL(url).hostname} is a private or loopback address. Set ALLOW_PRIVATE=1 to allow LAN/local addresses.`,
+        privateBlockedText(new URL(url).hostname),
       );
     }
     // A public-looking name may still resolve into the home network (SEC-11).
@@ -1852,7 +1852,7 @@ class BrowserManager {
     const url = String(args?.url || '');
     if (!isHttpUrl(url)) return errorResult('BROWSER_BAD_URL', `browser_download needs an absolute http(s) URL; got "${url}"`);
     if (isPrivateHostname(url) && process.env.ALLOW_PRIVATE !== '1') {
-      return errorResult('PRIVATE_HOST_BLOCKED', `${new URL(url).hostname} is a private or loopback address (set ALLOW_PRIVATE=1 to allow it)`);
+      return errorResult('PRIVATE_HOST_BLOCKED', privateBlockedText(new URL(url).hostname));
     }
 
     const workspaceDir = ctx?.workspaceDir || P.workspaceDir;

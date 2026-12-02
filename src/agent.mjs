@@ -352,6 +352,11 @@ export function saysNotDone(text) {
   return (SAYS_LIMIT.test(t) || SAYS_CUT.test(t)) && !SAYS_DONE.test(t);
 }
 
+/** What a group is told when a member's machine dropped while it worked (1.5.90): the fact, and nothing to do. */
+export function cutOffLine(name, machine) {
+  return `（「${name}」做到一半时和「${machine || '那台机器'}」断开了，这一轮没做完。）`;
+}
+
 /**
  * Does a closing line say the work could not be done (1.5.89)? With a real model, 12-02: a member ended its turn
  * with 「摸底没做成，卡在一个我改不了的开关上…」 and later 「今天这篇没发出去，卡在…」; the turn had ended in the
@@ -4051,7 +4056,11 @@ export class AgentRuntime {
       if (r.interrupted) stoppedFor = { interrupted: true };
       // It asked the human there, or waits for their hands (1.5.66): the board item waits for them here too.
       if (['decision', 'takeover', 'login'].includes(r.waitingFor)) stoppedFor = { waitingFor: r.waitingFor, ...(r.waitingText ? { waitingText: r.waitingText } : {}) };
-      await this.recordGroupMessage(group.id, { kind: 'assistant', from: member.id, text: (r.reply || '（没有回答）') + fetchedNote(r.fetched, member.remote.machine), turnId: id });
+      // Cut off (1.5.90): what that machine wrote into its own chat on waking (「…需要的话再跟我说一次」) is for
+      // someone talking to it there. Here it stood right above the coordinator's 「要我让它重做吗？（回「重做」或
+      // 「不用了」）」 - two different things to do about one event. The group gets the fact; one line asks.
+      if (r.interrupted) summary = cutOffLine(member.name, member.remote.machine);
+      await this.recordGroupMessage(group.id, { kind: 'assistant', from: member.id, text: r.interrupted ? summary : (r.reply || '（没有回答）') + fetchedNote(r.fetched, member.remote.machine), turnId: id });
     } catch (err) {
       status = 'failed';
       summary = err.message;

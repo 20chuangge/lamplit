@@ -5342,6 +5342,17 @@ async function initiativeTurn(state, { botId, text, source }) {
   } finally { off(); }
 }
 
+/**
+ * Is a machine's coming back worth a notice (1.5.90)? Every release the servers restart to update and are away
+ * for a minute or two; each of them then said 「…又连上了」, a notice about nothing. Away for less than five
+ * minutes is a restart or a blip and is not said; a machine that was really gone is.
+ */
+export const BACK_NOTICE_AFTER_MS = 5 * 60 * 1000;
+export function backWorthSaying(awaySince, now = Date.now(), afterMs = BACK_NOTICE_AFTER_MS) {
+  return Number.isFinite(awaySince) && now - awaySince >= afterMs;
+}
+const machineAwaySince = new Map();
+
 /** Events only the hub sees, checked once a minute: cards waiting long, machines back. */
 const machineWasOnline = new Map();
 let lastCardCheck = 0;
@@ -5370,7 +5381,10 @@ async function initiativeEvents(state) {
     for (const m of await state.roster.list().catch(() => [])) {
       const was = machineWasOnline.get(m.machine);
       machineWasOnline.set(m.machine, m.online);
-      if (was === false && m.online) state.initiative.push({ kind: 'machine_back', text: `「${m.machine}」又连上了`, key: `back:${m.machine}` });
+      if (!m.online && !machineAwaySince.has(m.machine) && was !== undefined) machineAwaySince.set(m.machine, now);
+      const awaySince = machineAwaySince.get(m.machine);
+      if (m.online) machineAwaySince.delete(m.machine);
+      if (was === false && m.online && backWorthSaying(awaySince, now)) state.initiative.push({ kind: 'machine_back', text: `「${m.machine}」又连上了`, key: `back:${m.machine}` });
     }
   }
 }

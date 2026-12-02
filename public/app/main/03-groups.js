@@ -128,7 +128,7 @@ function groupRow(group) {
 
     const text = el('div', 'bot-text');
     const nameRow = el('div', 'bot-name');
-    nameRow.appendChild(el('span', 'bot-name-text', group.name || '未命名群组'));
+    nameRow.appendChild(el('span', 'bot-name-text', group.name || '未命名群组')).title = group.name || '';
     text.appendChild(nameRow);
     // The same line a bot has (1.5.40); with nothing going on, who is in the group.
     const last = lastLine(group);
@@ -1410,7 +1410,7 @@ function remoteGroupRow(m, g) {
   row.appendChild(stackOf(members, 30, null, 2));
   const text = el('div', 'bot-text');
   const nameRow = el('div', 'bot-name');
-  nameRow.appendChild(el('span', 'bot-name-text', g.name || '未命名群组'));
+  nameRow.appendChild(el('span', 'bot-name-text', g.name || '未命名群组')).title = g.name || '';
   text.appendChild(nameRow);
   const last = g.preview?.text ? truncate(plainPreview(g.preview.text), 60) : '';
   const waiting = (state.outbox || []).filter((q) => q.machine === m.machine && q.groupId === g.id).length;

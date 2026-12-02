@@ -769,7 +769,7 @@ function buildApprovalCard(data) {
 
   // Top: what kind of card, and on the right 「在等你」 and the risk (green / amber / red, 1.5.58).
   const top = el('div', 'approval-top');
-  top.appendChild(el('span', 'approval-kicker', parked ? '定时任务停在了这一步' : resolved ? '已处理' : '需要你确认'));
+  top.appendChild(el('span', 'approval-kicker', parked ? (data.draft?.kind === 'post' ? '定时任务写好了草稿，等你看' : '定时任务停在了这一步') : resolved ? '已处理' : '需要你确认'));
   const side = el('span', 'approval-side');
   if (!resolved && !parked) {
     const wait = el('span', 'approval-wait');
@@ -802,7 +802,9 @@ function buildApprovalCard(data) {
     card.appendChild(el('div', 'approval-why', why ? `为什么停下来问你：${why}` : '这个操作会改动文件或对外发东西，所以先停下来问你。'));
   }
   // A draft's text in boxes you can change right here; a change to a bot, line by line.
-  if (data.draft) { card.dataset.draft = '1'; card.appendChild(draftBox(data, { resolved: resolved || parked })); }
+  // 1.5.95: the draft a scheduled run left can be changed before it is sent, like any draft that waits.
+  const parkedPost = parkedOpen && data.draft?.kind === 'post';
+  if (data.draft) { card.dataset.draft = '1'; card.appendChild(draftBox(data, { resolved: resolved || (parked && !parkedPost) })); }
   if (data.adjust && !resolved) card.appendChild(adjustDiff(data.adjust));
   // 它会做什么: up to three lines; the command and the raw arguments stay under 技术细节.
   if (!resolved) {
@@ -814,13 +816,15 @@ function buildApprovalCard(data) {
     card.classList.add(parkedOpen ? 'parked-open' : 'resolved');
     const actions = el('div', 'approval-actions');
     if (parkedOpen) {
-      actions.appendChild(el('div', 'muted tiny', '当时没人在，它没有等你，先停了。想让它接着做就再跑一次：这一步会再问你，你点了才会做。卡片一天后会自己收起。'));
+      // 1.5.95: a draft the run wrote for the human to see is the question itself - one click sends what is in the boxes.
+      const parkedDraft = data.draft?.kind === 'post';
+      actions.appendChild(el('div', 'muted tiny', parkedDraft ? '定时任务写好了这份草稿，等你看。框里的字可以直接改，点了才会发。卡片一天后会自己收起。' : '当时没人在，它没有等你，先停了。想让它接着做就再跑一次：这一步会再问你，你点了才会做。卡片一天后会自己收起。'));
       const choose = el('div', 'approval-buttons');
-      const rerun = el('button', 'btn primary', '现在跑一次（我看着）');
+      const rerun = el('button', 'btn primary', parkedDraft ? `发到「${draftPlace(data.draft)}」` : '现在跑一次（我看着）');
       rerun.type = 'button';
-      const drop = el('button', 'btn', '不用了');
+      const drop = el('button', 'btn', parkedDraft ? '不发了' : '不用了');
       drop.type = 'button';
-      rerun.addEventListener('click', () => decideParked(data.approvalId, 'rerun', card, [rerun, drop]));
+      rerun.addEventListener('click', () => decideParked(data.approvalId, parkedDraft ? 'send' : 'rerun', card, [rerun, drop]));
       drop.addEventListener('click', () => decideParked(data.approvalId, 'dismiss', card, [rerun, drop]));
       choose.appendChild(rerun);
       choose.appendChild(drop);
@@ -1036,11 +1040,14 @@ async function decideParked(approvalId, decision, card, buttons) {
         ? (res?.rerun ? (card.dataset.machine ? `已经在「${card.dataset.machine}」上重新开始跑了：需要你点头的那一步会出现在「等你确认」里。` : '已经重新开始跑了：需要你点头的那一步会在这里弹出来。') : (res?.message || '找不到这个定时任务了。'))
         : '已收起。'));
     }
+    if (decision === 'send' && actions?.lastChild) actions.lastChild.textContent = res?.sent ? '已经开始发了：照框里的字发，发完它会告诉你。' : (res?.message || '没有发。');
+    card.querySelectorAll('.draft-field').forEach((f) => { f.readOnly = true; });
     if (decision === 'rerun' && res?.rerun) toast(card.dataset.machine ? '定时任务在那台机器上重新开始跑了' : '定时任务重新开始跑了，你在这里看着');
     dropAnswered(approvalId, card);
   };
   try {
-    done(await api(approvalPath(approvalId, card), { method: 'POST', body: { decision } }));
+    const edits = decision === 'send' ? draftEdits(card, card.cardData || {}) : null;
+    done(await api(approvalPath(approvalId, card), { method: 'POST', body: { decision, ...(edits ? { edits } : {}) } }));
   } catch (err) {
     // Not paired yet: once it is, the click goes through and this card says so (1.5.40 test).
     if (err.code === 'LOCAL_KEY_REQUIRED' && state.afterPair) state.afterPair.then = done;
@@ -1266,6 +1273,7 @@ async function refreshInbox({ notify = true } = {}) {
     }
   }
   updateApprovalsPill();
+  if (isRemoteId(state.botId) && !isGroupMode()) appendRemoteCards(); // 1.5.95: the open chat's cards follow the inbox
   // The row on top of the list follows the count.
   if (before.size !== state.inbox.items.length || state.inbox.items.some((i) => !before.has(inboxKey(i)))) renderBots();
   if (inboxIsOpen()) renderInbox();
@@ -1342,6 +1350,7 @@ function renderInbox() {
 function markApprovalResolved(ev) {
   const card = messagesEl.querySelector(`[data-approval="${CSS.escape(ev.approvalId || '')}"]`);
   if (!card) return;
+  card.classList.remove('parked-open'); // 1.5.95: a scheduled run's card closed by a new message
   settleApprovalCard(card, ev.decision, ev.note || '');
 }
 

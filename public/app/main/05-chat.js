@@ -46,7 +46,7 @@ function renderMessages() {
   const items = visible.map((item) => ({ ...item }));
   // Work a colleague handed over: done once this bot answered and is not at it any more (1.5.40).
   const busy = Boolean(state.attention?.items?.[currentChatKey()]?.working);
-  items.forEach((item, i) => { if (item.role === 'user' && item.fromBot) item.handoffState = handoffProgress(items.slice(i + 1), { working: busy, replied: (m) => m.role === 'assistant' && !m.system, again: (m) => m.role === 'user' }); });
+  items.forEach((item, i) => { if (item.role === 'user' && item.fromBot) item.handoffState = handoffProgress(items.slice(i + 1), { working: busy, replied: (m) => m.role === 'assistant' && !m.system, again: (m) => m.role === 'user' }); }); chatHandoffStandings(items); // 1.5.95
   // A card the human acts on (takeover, login) comes after what the bot said in
   // that turn ("点下面的「接管屏幕」"), not before it.
   for (let i = items.length - 1; i >= 0; i -= 1) {

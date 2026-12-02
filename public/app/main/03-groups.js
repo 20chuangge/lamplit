@@ -425,6 +425,7 @@ function renderGroupMessages() {
       again: (m) => m.kind === 'handoff' && m.to === item.to,
     });
   });
+  groupHandoffStandings(items); // 1.5.95: every hand-off says how it stands
 
   if (!items.length) {
     const wrap = el('div', 'empty');
@@ -607,6 +608,7 @@ function fillPlanCard(card, plan, view = null) {
     if (t.result) body.appendChild(el('div', 'plan-result', t.result));
     if (body.childNodes.length) row.appendChild(body);
     host.appendChild(row);
+    if (!solo && t.status === 'doing' && !away) { row.dataset.owner = t.owner; boardDoing(row); } // 1.5.95: what it is at, and for how long
   });
   if (view?.foot?.childNodes.length) card.appendChild(view.foot);
 }
@@ -634,7 +636,7 @@ function handoffRow({ sender, target, text, state: progress = '', ts = '' }) {
   head.appendChild(who);
   const gist = truncate(plainPreview(String(text || '')), 40);
   if (gist) head.appendChild(el('span', 'handoff-gist no-i18n', `：${gist}`));
-  if (progress) head.appendChild(el('span', `handoff-state ${progress}`, progress === 'done' ? '做完了' : '在做'));
+  if (handoffWord(progress)) head.appendChild(el('span', `handoff-state ${progress}`, handoffWord(progress)));
   fold.appendChild(head);
   const bubble = el('div', 'bubble');
   fillBubble(bubble, text || '', false, sender?.id, false);
@@ -1587,8 +1589,16 @@ function appendRemoteCards() {
   if (!far) return;
   for (const item of state.inbox?.items || []) {
     if (item.machine !== far.machine || item.botId !== far.botId) continue;
+    // 1.5.95: the history drew a scheduled run's card as 「已收起」 while it still waits there - it gets its buttons.
+    const drawn = messagesEl.querySelector(`[data-approval="${CSS.escape(item.id)}"]`);
+    if (drawn && item.status === 'awaiting_human' && !drawn.classList.contains('parked-open') && !drawn.dataset.decision) { drawn.replaceWith(buildApprovalCard(inboxCardData(item))); continue; }
     if (messagesEl.querySelector(`[data-approval="${CSS.escape(item.id)}"]`)) continue;
     appendApprovalCard(inboxCardData(item));
+  }
+  // And the other way round: a card that no longer waits there loses its buttons here.
+  if (!state.inbox?.loaded) return;
+  for (const open of messagesEl.querySelectorAll('.approval.parked-open[data-machine]')) {
+    if (!(state.inbox.items || []).some((i) => i.id === open.dataset.approval && i.machine === open.dataset.machine)) closeAnsweredElsewhere(open, '这张卡已经不在等你了。');
   }
 }
 

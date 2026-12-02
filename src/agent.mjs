@@ -1072,6 +1072,18 @@ export function stopsStepWords(text) {
   return STEP_NAMED.test(t) || STOP_THEN.test(t);
 }
 /** The short line for a busy bot (no model call): never the same one twice running, and how to stop now when the words speak of stopping. */
+/**
+ * A scheduled run that wrote a draft for the human to see (1.5.95): the card is the question, and one click on it
+ * sends what is in its boxes. 12-02: 「发前给我看」 said 「当时没人在…没有在等你」 and wanted the whole run again.
+ */
+export const PARKED_DRAFT_NOTE = '定时任务写好了草稿，等你看：点卡片上的发送按钮，就照框里的字发出去，可以先改；不发就点「不发了」。卡片一天后会自己收起。';
+export function parkedDraftGoText(args = {}) {
+  const where = String(args.channel || '').trim();
+  const list = (v) => (Array.isArray(v) ? v.map(String).filter(Boolean) : []);
+  const body = [String(args.title || '').trim(), String(args.body || '').trim()].filter(Boolean).join('\n\n');
+  const more = [list(args.topics).length ? `话题：${list(args.topics).join('、')}` : '', list(args.files).length ? `带上这些文件：${list(args.files).join('、')}` : ''].filter(Boolean).join('\n');
+  return `发。定时任务给我看的这份草稿我同意了，照原文发${where ? `到「${where}」` : '出去'}，一字不改，不用再给我看：\n\n${body}${more ? `\n\n${more}` : ''}`;
+}
 export const STEP_CUT_ACK = '好，手上这一步停了，我按你说的来。';
 export const STEP_READ_ACK = '好，我按你说的来。';
 export const BUSY_ACK_AGAIN = '也收到了，和上一条一起看。';
@@ -1788,6 +1800,16 @@ export class AgentRuntime {
     return '';
   }
 
+  /**
+   * The human pressed the send button on a draft a scheduled run left (1.5.95): their answer to that post is kept,
+   * so it is not shown again, and a turn sends it as it stands in the card.
+   */
+  async sendParkedDraft({ botId, args }) {
+    this.postDecisions = this.postDecisions || new Map();
+    this.postDecisions.set(postKey(botId, args), { at: Date.now(), decision: 'approved', args: { ...args } });
+    return this.runTurn({ botId, text: parkedDraftGoText(args), source: 'chat', humanGo: '你看过草稿并点了发送' });
+  }
+
   /** The step a running turn is in is cut short and the turn reads `said` now (1.5.93). -> was a step running */
   cutStep(live, said) {
     const had = Boolean(live.step);
@@ -2293,6 +2315,8 @@ export class AgentRuntime {
     recordUser = true,
     // Said to the model with the text but not shown in the chat (a routine's "last result").
     hiddenNote = '',
+    // 1.5.95: the human's go came with a click (「发到 X」 on a scheduled run's draft): why, in words - publishing asks no more in this chain.
+    humanGo = '',
     // A new group's round of introductions (not a request from the human).
     kickoff = false,
     // The scheduled task this turn runs for (its cost is shown per task, 1.5.28).
@@ -2357,6 +2381,7 @@ export class AgentRuntime {
     // The human's own 「发」 in the chat (1.5.68; 11-24, 发布 on the cloud: told 「发」, then a card for tapping 小红书's
     // 「发布」): publishing and sending this piece of work need no card for the rest of the chain. Paying, deleting
     // and agreeing still ask every time; the chain ends with the work.
+    if (humanGo) this.grantChain(turnChain, bot.id, { keys: ['go:publish', 'go:send'], label: String(humanGo).slice(0, 60) });
     if (fromHuman && !groupContext && GO_WORDS.test(String(text || '').trim())) {
       this.grantChain(turnChain, bot.id, { keys: ['go:publish', 'go:send'], label: `你在聊天里说了「${String(text).trim().slice(0, 20)}」` });
     }
@@ -2461,6 +2486,7 @@ export class AgentRuntime {
     let status = 'success';
     let summary = '';
     let pausedTool = '';
+    let pausedPost = false; // 1.5.95: the step it stopped on is a post's draft (post_draft, x_post)
     let steps = 0;
     let toolsRun = 0;
     let finished = false;
@@ -2892,6 +2918,7 @@ export class AgentRuntime {
             status = outcome.termination;
             summary = outcome.summary || summary;
             if (outcome.pausedTool) pausedTool = outcome.pausedTool;
+            if (outcome.pausedPost) pausedPost = true;
             finished = true;
             break;
           }
@@ -2977,7 +3004,7 @@ export class AgentRuntime {
         // for a human: say it out loud in the chat.
         // Plain words, and what to do: the card offers 现在跑一次（我看着） and 不用了 (1.3.2).
         const what = toolWords(pausedTool);
-        const note = `定时任务停在了这一步：${what ? `要用「${what}」，` : ''}这一步需要你点头，当时没人在，它就先停了，没有在等你。想让它接着做，点卡片上的「现在跑一次（我看着）」；不需要就点「不用了」。卡片一天后会自己收起。`;
+        const note = pausedPost ? PARKED_DRAFT_NOTE : `定时任务停在了这一步：${what ? `要用「${what}」，` : ''}这一步需要你点头，当时没人在，它就先停了，没有在等你。想让它接着做，点卡片上的「现在跑一次（我看着）」；不需要就点「不用了」。卡片一天后会自己收起。`;
         await this.record(bot.id, { kind: 'assistant', text: note, turnId, source, system: true });
         this.bus.emit({ type: 'message', ...baseEvent, text: note, final: true, system: true });
       }
@@ -4601,6 +4628,17 @@ export class AgentRuntime {
       await audit({ kind: 'tool.chain_allowed', botId: bot.id, turnId, chainId: ctx.chainId, tool: name, keys: chainOffer.keys, label: chainOffer.label });
     }
 
+    // 1.5.95: the demo shows one real card for moving its own sample files (both answers work) - a step the scripted
+    // demo marks. A mark can only add a question, never take one away.
+    if (call.demoAsk === true && verdict.decision === DECISION.AUTO) verdict = { ...verdict, decision: DECISION.ASK, reason: '演示：真用的时候，动你自己的文件之前就是这样先问你' };
+
+    // 1.5.95: the text the human already passed on a draft card, now sent by the channel's own tool (post_draft for
+    // 「X」, then x_post): still one post, one card - it goes out as they left it. A reply is always shown.
+    if (draft && name !== 'post_draft' && verdict.decision === DECISION.ASK && !tool.mcp && !args?.replyTo) {
+      const seen = this.postDecisions?.get(postKey(bot.id, { channel: draft.channel, title: args?.title, body: args?.text ?? args?.body }));
+      if (seen?.decision === 'approved' && Date.now() - seen.at <= SAME_POST_MS) verdict = { ...verdict, decision: DECISION.AUTO, reason: '同一篇刚才已经给你看过、你点了发送' };
+    }
+
     // One post, one card (1.5.65): the same post (title and text; 「知乎（视频）」 = 「知乎」) shown again
     // gets the human's first answer instead of a second card. 11-23: two cards for one 知乎 post.
     let samePost = null;
@@ -4818,6 +4856,7 @@ export class AgentRuntime {
           termination: 'needs_approval',
           summary: `已暂停：「${toolLabel(name)}」这一步需要你点头（${verdict.risk === 'HIGH' ? '高' : '中'}风险）。`,
           pausedTool: name,
+          pausedPost: draft?.kind === 'post',
         };
       }
 

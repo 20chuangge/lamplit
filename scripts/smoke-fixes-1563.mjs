@@ -660,7 +660,7 @@ export async function remoteRoutineChecks({ check, readText, api, base, rawFetch
     JSON.stringify({ local, calls, err: st.routinesError }));
   check('F63-8g every button on a routine (and a routine\'s line in its chat) goes through the panel\'s machine; the local labels are unchanged',
     (rt.match(/api\(routinesApi\(`\/api\/routines\/\$\{encodeURIComponent\(rt\.id\)\}/g) || []).length === 9 && !/api\(`\/api\/routines\/\$\{encodeURIComponent\(rt\.id\)\}/.test(rt)
-    && rt.includes("head.textContent = machine ? `${machine} 的每日简报` : '每日简报'") && rt.includes('`${who}名下没有定时任务（这台机器上一共 ${state.routines.length} 条，勾选「全部」查看）。`'));
+    && rt.includes("line.replaceChildren(el('span', null, machine ? `${machine} 的每日简报` : '每日简报'),") && rt.includes('`${who}名下没有定时任务（这台机器上一共 ${state.routines.length} 条，勾选「全部」查看）。`'));
 }
 
 // --- 9. a bot finds (and moves) its own routine on a machine with many (1.5.63) ------------------------------

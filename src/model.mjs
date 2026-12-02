@@ -690,10 +690,10 @@ function mockPlan(text, botName) {
         { tool: 'task_step', args: { step: 1, status: 'done', note: `放好了 ${files.length} 个演示文件：${dir}` } },
         { tool: 'fs_list', args: { path: dir } },
         { tool: 'task_step', args: { step: 2, status: 'done', note: '图片 1 个、文档 2 个、安装包 1 个' } },
-        { say: '打算这样分：截图-1118.png → 图片；周报-11月.docx、发票-11月.pdf → 文档；Lamplit-Setup.exe → 安装包。这几个是我刚放进去的演示文件，按「标准」就直接移了；审批设成「谨慎」时，这一步会先出一张卡问你。真用的时候整理的是你自己的文件，那就要先问你。', tool: 'shell', args: { command: move, purpose: '把 4 个文件分到 图片 / 文档 / 安装包 三个文件夹', timeoutMs: 15000 } },
+        { say: '打算这样分：截图-1118.png → 图片；周报-11月.docx、发票-11月.pdf → 文档；Lamplit-Setup.exe → 安装包。这几个是我刚放进去的演示文件。移之前问你一声：下面这张卡，点「允许这一次」我就移，点「不要」就不动。真用的时候，动你自己的文件之前也是这样先问。', ask: true, tool: 'shell', args: { command: move, purpose: '把 4 个文件分到 图片 / 文档 / 安装包 三个文件夹', timeoutMs: 15000 } },
         // The checklist closes itself when its last step is done (a task_end here only got NO_TASK back).
         { tool: 'task_step', args: { step: 3, status: 'done', note: '移进了 图片 / 文档 / 安装包' } },
-        { tool: 'task_finish', args: { summary: `在工作区建了「${dir}」，放了 4 个演示文件，按类型分进 图片、文档、安装包。都是我自己刚放的演示文件，所以没有问你就移了。真用的时候整理的是你自己的下载文件夹，动你的文件之前我会先问你。${DEMO_END}` } },
+        { tool: 'task_finish', args: { summary: `在工作区建了「${dir}」，放了 4 个演示文件，按类型分进 图片、文档、安装包。你点了允许我才移的。真用的时候整理的是你自己的下载文件夹，动你的文件之前也会像刚才那样先问你。${DEMO_END}` } },
       ];
     }
 
@@ -934,6 +934,8 @@ function mockComplete(messages) {
   const failed = results.find((r) => /"error"|denied|not granted|NOT_GRANTED|拒绝|没有权限/i.test(r) && !/NO_TASK|BAD_STEP|BAD_TASK/.test(r));
   const step = step0?.tool === 'task_finish' && failed
     ? { tool: 'task_finish', args: { summary: /denied|拒绝/i.test(failed) ? '你拒绝了那一步，所以没有做；别的都没动。（演示模式）' : '有一步没做成（这个助手没有这项能力，或者被挡下了），所以没有完成；别的都没动。（演示模式）' } }
+    // 1.5.95: the step after a refused one is not ticked off as done.
+    : step0?.tool === 'task_step' && step0.args?.status === 'done' && failed && /denied|拒绝/i.test(failed) ? { tool: 'task_step', args: { step: step0.args.step, status: 'skipped', note: '你没同意，这一步没做' } }
     : step0;
 
   // Ran out of scripted steps without a task_finish: emit a plain closing line
@@ -957,6 +959,7 @@ function mockComplete(messages) {
         id: `call_${toolResultsSinceUser}_${step.tool}`,
         name: step.tool,
         arguments: step.args || {},
+        ...(step.ask ? { demoAsk: true } : {}), // 1.5.95: the demo's one real card
       },
     ],
     finishReason: 'tool_calls',

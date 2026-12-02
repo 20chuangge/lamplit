@@ -71,6 +71,7 @@ import { readUsageRecords, recentRecords, summarizeUsage, readUsageSettings, sav
 import { normalizeRule } from './rules.mjs';
 import { RoutineStore } from './routines.mjs';
 import { AgentRuntime, recoverInterruptedTurns, joinParts } from './agent.mjs';
+import { applyEdits as applyDraftEdits, cleanEdits as cleanDraftEdits } from './drafts.mjs';
 import * as memory from './memory.mjs';
 import * as skills from './skills.mjs';
 import * as groups from './groups.mjs';
@@ -454,7 +455,7 @@ export async function createAssistant({ port = DEFAULT_PORT, host = HOST } = {})
           const result = await refs.runtime.runTurn({
             botId: routine.botId,
             text: routine.instruction,
-            hiddenNote: changeNote(strict),
+            hiddenNote: [routineSlotNote(routine), changeNote(strict)].filter(Boolean).join('\n\n'),
             source: 'routine',
             routineId: routine.id,
             unattended: !attended,
@@ -3661,6 +3662,8 @@ export function groupWorking(active, memberIds, names = new Map(), now = Date.no
     tool: info.step?.name || '', // the page says it in words (its TOOL_TEXT)
     steps: Number(info.steps) || 0,
     since: Math.max(0, Math.round((now - (info.startedAt || now)) / 1000)),
+    // 1.5.95: how long the step it is on has taken - the board says so when one step takes very long.
+    stepSince: info.step?.startedAt ? Math.max(0, Math.round((now - info.step.startedAt) / 1000)) : 0,
   }));
 }
 
@@ -4972,6 +4975,18 @@ route('PUT', /^\/api\/usage$/, async (_req, _res, { body, state }) => {
 //        (isAuthorityRequest), a call another hub passed on is never passed on
 //        again, and a machine that cannot be reached is said so: nothing is
 //        reported answered that was not.
+/**
+ * Which run of a scheduled task this is, by the task's own clock (1.5.95). 12-02: a task with four runs a day chose
+ * its subject from `date` on a server in another timezone - the 20:30 run wrote the 11:00 subject.
+ */
+export function routineSlotNote(routine, now = new Date()) {
+  try {
+    const zone = routine?.timezone || undefined;
+    const at = new Intl.DateTimeFormat('zh-CN', { timeZone: zone, month: '2-digit', day: '2-digit', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(now);
+    return `（这是定时任务${routine?.name ? `「${routine.name}」` : ''}在 ${at}${zone ? `（${zone}）` : ''} 的这一轮。要按时间点决定做什么时以这个时间为准，不要用机器上的 date 命令：这台机器的时钟可能在别的时区。）`;
+  } catch { return ''; }
+}
+
 const INBOX_FIELDS = ['id', 'turnId', 'botId', 'toolName', 'args', 'risk', 'reason', 'status', 'createdAt', 'unattended', 'restored', 'remember', 'batch', 'lookTurn', 'look', 'draft', 'adjust', 'handoff'];
 const inboxNames = new Map(); // machine -> {at, names:{botId:name}}
 async function peerBotNames(state, peer) {
@@ -5017,7 +5032,7 @@ route('POST', /^\/api\/inbox\/(?<machine>[^/]+)\/(?<id>[^/]+)$/, async (req, _re
   const peer = exactPeer(state, params.machine);
   if (!peer) throw httpError(404, 'PEER_NOT_FOUND', '没有这台机器（可能已经从「机器」里删掉了）');
   const decision = String(body?.decision || '').toLowerCase();
-  if (!['approve', 'deny', 'rerun', 'dismiss'].includes(decision)) throw httpError(400, 'DECISION_REQUIRED', 'body needs { decision: "approve" | "deny" | "rerun" | "dismiss" }');
+  if (!['approve', 'deny', 'rerun', 'dismiss', 'send'].includes(decision)) throw httpError(400, 'DECISION_REQUIRED', 'body needs { decision: "approve" | "deny" | "rerun" | "dismiss" | "send" }');
   let id = String(params.id);
   try { id = decodeURIComponent(id); } catch { /* as it came */ }
   const here = selfMachineName();
@@ -6078,7 +6093,28 @@ route('POST', /^\/api\/approvals\/(?<id>[^/]+)$/, async (req, _res, { params, bo
   const viaMachine = body?.via?.machine && isHubCall(req, state.security) ? String(body.via.machine).trim().slice(0, 60) : '';
   const by = viaMachine ? 'peer' : req.auth?.deviceId ? 'device' : 'human';
   const edits = body?.edits && typeof body.edits === 'object' && !Array.isArray(body.edits) ? body.edits : null;
-  const record = state.approvals.decide(params.id, decision, body?.note || '', by, { decidedOn: viaMachine, edits, chain: body?.chain === true, always: body?.always === true });
+  // 1.5.95: 「发到…」 on the draft a scheduled run left - the card closes and a turn sends what is in its boxes.
+  const sendDraft = String(decision).toLowerCase() === 'send';
+  let sendPost = null;
+  if (sendDraft) {
+    const parked = state.approvals.get(params.id);
+    if (!parked) throw httpError(404, 'APPROVAL_NOT_FOUND', '这张卡已经不在了（可能已经处理过，或者那台机器重启过）');
+    if (parked.status === 'awaiting_human') {
+      if (parked.draft?.kind !== 'post') throw httpError(400, 'NOT_A_DRAFT', '这张卡不是要发的草稿，不能直接发');
+      if (state.runtime.isWorking(parked.botId)) throw httpError(400, 'BOT_BUSY', '它正在做别的事，等它做完再点一次');
+      // Checked before the card closes: a text too long leaves the card open to fix.
+      let args = {};
+      try { args = JSON.parse(parked.args || '{}'); } catch { /* cut by a crash: nothing to send */ }
+      const clean = edits ? cleanDraftEdits(parked.draft, edits) : null;
+      const applied = clean ? applyDraftEdits(args, parked.draft, clean) : { args };
+      if (applied.error) throw httpError(400, 'DRAFT_INVALID', applied.error);
+      sendPost = { channel: applied.args.channel || parked.draft.channel, title: applied.args.title, body: applied.args.body ?? applied.args.text, topics: applied.args.topics, files: applied.args.files };
+      if (!String(sendPost.body || '').trim()) throw httpError(400, 'DRAFT_INVALID', '草稿是空的，没有发');
+    }
+  }
+  const record = sendDraft
+    ? state.approvals.decide(params.id, 'rerun', '照草稿发', by, { decidedOn: viaMachine })
+    : state.approvals.decide(params.id, decision, body?.note || '', by, { decidedOn: viaMachine, edits, chain: body?.chain === true, always: body?.always === true });
   if (!record) throw httpError(404, 'APPROVAL_NOT_FOUND', '这张卡已经不在了（可能已经处理过，或者那台机器重启过）');
   // A draft the human made too long (1.5.45): said so, the card stays open.
   if (record.editError) throw httpError(400, 'DRAFT_INVALID', record.error);
@@ -6090,6 +6126,10 @@ route('POST', /^\/api\/approvals\/(?<id>[^/]+)$/, async (req, _res, { params, bo
   // so the same step asks again and waits for the human; "不用了" just puts it away.
   if (record.status === 'dismissed') {
     state.bus.emit({ type: 'approval.decided', approvalId: record.id, botId: record.botId, turnId: record.turnId, status: record.status, note: record.note, late: true, ...(record.decidedOn ? { decidedOn: record.decidedOn } : {}) });
+    if (sendDraft && sendPost) {
+      state.runtime.sendParkedDraft({ botId: record.botId, args: sendPost }).catch((err) => state.bus.emit({ type: 'error', botId: record.botId, message: err.message }));
+      return { approval: record, sent: { botId: record.botId } };
+    }
     if (decision === 'rerun') {
       const routine = state.routines?.findByTurn?.(record.turnId) || null;
       if (!routine) return { approval: record, rerun: null, message: '找不到这个定时任务了（可能已删除）' };

@@ -591,7 +591,7 @@ function wireChrome() {
     btn.textContent = '正在写简报…';
     try {
       const b = state.briefing?.routineId ? state.briefing : await saveBriefing();
-      const res = await api(routinesApi(`/api/routines/${encodeURIComponent(b.routineId)}/test`), { method: 'POST', body: {} });
+      const res = await api(`/api/routines/${encodeURIComponent(b.routineId)}/test`, { method: 'POST', body: {} }); // this machine's (1.5.95)
       toast(res.run.status === 'success' ? '简报写好了，在助理的对话里' : `简报没写成：${runStatusLabel(res.run.status)}`, res.run.status !== 'success');
     } catch (err) {
       toast(err.message, true);
@@ -609,7 +609,6 @@ function wireChrome() {
   $('rt-schedule')?.addEventListener('input', routinePeakHint);
   $('rt-off-peak')?.addEventListener('change', routinePeakHint);
   // 「设置 → 主动」 from the task panel (1.5.54: one daily note, said where it lives).
-  document.querySelector('[data-open-initiative]')?.addEventListener('click', (event) => { event.preventDefault(); openSettings('sec-initiative'); });
   $('new-routine-btn').addEventListener('click', () => {
     const card = $('routine-form-card');
     const hidden = card.style.display === 'none' || !card.style.display;

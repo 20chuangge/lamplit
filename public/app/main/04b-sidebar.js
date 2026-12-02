@@ -206,6 +206,7 @@ function watchGroupWorking() {
       state.groupWorkingIds = ids;
       state.groupWorkingSeen = { ...(state.groupWorkingSeen || {}), [gid]: list };
       drawGroupWorking();
+      drawBoardDoing(); // 1.5.95
       // While someone works, a card of theirs may be waiting on another machine: ask for it now, not at the next round.
       if (list.length && isRemoteId(gid)) await refreshInbox({ notify: false }).catch?.(() => {});
     }
@@ -277,3 +278,93 @@ function rosterDrawn(list) {
 }
 
 document.addEventListener('input', (event) => { if (event.target?.id === 'composer') draftKeep(); });
+
+/* --- how a hand-off stands (1.5.95) ------------------------------------------ */
+// A hand-off's line always ends in a state: 在做 / 做完了 / 没做成 / 等你, and 已交接 when nothing more is known.
+// (Before: only 在做 and 做完了, and nothing at all when it was neither - a failed one looked like one never begun.)
+const HANDOFF_WORDS = { done: '做完了', doing: '在做', failed: '没做成', waiting: '等你', handed: '已交接' };
+function handoffWord(s) {
+  return HANDOFF_WORDS[s] || '';
+}
+const plainBotId = (id) => String(id || '').split('@')[0];
+
+/**
+ * base: what the messages after it say ('done' | 'doing' | ''). The board's row of the one who took it is the real
+ * result when there is one; the newest hand-off also takes what the chat itself waits on or failed at.
+ */
+function handoffStanding(base, { last = false, task = null, att = null } = {}) {
+  const row = { failed: 'failed', waiting_human: 'waiting', doing: 'doing', done: 'done' }[task?.status];
+  if (row) return row;
+  if (last && !att?.working) {
+    if (att?.failed) return 'failed';
+    if (att?.needsYou || att?.asking) return 'waiting';
+  }
+  return base || 'handed';
+}
+
+/** The board's row for the n-th hand-off to `owner` since that board was put up. */
+function boardTaskFor(plan, owner, nth) {
+  const mine = (plan?.tasks || []).filter((t) => plainBotId(t.owner) === plainBotId(owner));
+  return mine.length === 1 ? mine[0] : mine[nth] || null;
+}
+
+const handoffAsked = new Set(); // boards not read yet when the chips were drawn: drawn once more when they are
+function groupHandoffStandings(items) {
+  const att = state.attention?.items?.[`group:${state.groupId}`] || null;
+  const real = items.filter((m) => m.kind === 'handoff' && m.handoffState !== undefined);
+  let plan = null;
+  let nth = new Map();
+  for (const item of items) {
+    if (item.kind === 'plan' && item.planId) {
+      plan = state.plans.get(item.planId) || null;
+      nth = new Map();
+      if (!plan && !handoffAsked.has(item.planId)) {
+        handoffAsked.add(item.planId);
+        const gid = state.groupId;
+        setTimeout(() => { if (state.groupId === gid && isGroupMode() && state.plans.get(item.planId) && !state.liveTurn?.bubble) renderGroupMessages(); }, 2000);
+      }
+      continue;
+    }
+    if (item.kind !== 'handoff' || item.handoffState === undefined) continue;
+    const n = nth.get(plainBotId(item.to)) || 0;
+    nth.set(plainBotId(item.to), n + 1);
+    item.handoffState = handoffStanding(item.handoffState, { last: item === real[real.length - 1], task: boardTaskFor(plan, item.to, n), att });
+  }
+}
+
+function chatHandoffStandings(items) {
+  const att = state.attention?.items?.[currentChatKey()] || null;
+  const real = items.filter((m) => m.role === 'user' && m.fromBot);
+  for (const item of real) item.handoffState = handoffStanding(item.handoffState, { last: item === real[real.length - 1], att });
+}
+
+/* --- a board row at work: what it is at and for how long (1.5.95) ------------- */
+const STEP_LATE_S = 600; // one step for ten minutes: said on the row, in amber
+/** 「正在运行命令 · 第 12 步 · 已 4 分钟」; a step that has taken ten minutes says so instead of the total. */
+function boardDoingWords(w) {
+  if (!w) return { text: '', late: false };
+  const doing = w.tool ? `正在${toolNameLabel(w.tool)}` : '正在想';
+  const mins = (s) => Math.floor((Number(s) || 0) / 60);
+  const late = (Number(w.stepSince) || 0) >= STEP_LATE_S;
+  const parts = [doing];
+  if (w.steps) parts.push(`第 ${w.steps} 步`);
+  if (late) parts.push(`这一步已经 ${mins(w.stepSince)} 分钟了，可能卡住了`);
+  else if (mins(w.since) >= 1) parts.push(`已 ${mins(w.since)} 分钟`);
+  return { text: parts.join(' · '), late };
+}
+
+function boardDoing(row) {
+  const list = (state.groupWorkingSeen || {})[state.groupId] || [];
+  const w = list.find((x) => plainBotId(x.botId) === plainBotId(row.dataset.owner));
+  const said = boardDoingWords(w);
+  let line = row.querySelector('.plan-doing');
+  if (!said.text) { line?.remove(); return; }
+  if (!line) { line = el('small', 'plan-doing'); row.querySelector('.plan-task-text')?.appendChild(line); }
+  line.textContent = said.text;
+  line.classList.toggle('late', said.late);
+  line.title = said.late ? '可以点开它的对话看看，或者在群里说「上一步停」' : '';
+}
+
+function drawBoardDoing() {
+  for (const row of document.querySelectorAll('.plan-card .plan-task[data-owner]')) boardDoing(row);
+}

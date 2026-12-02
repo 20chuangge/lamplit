@@ -340,6 +340,7 @@ async function main() {
     await stage('1.5.90: five things said twice, said wrongly or said for nothing', async () => (await import('./smoke-fix-1590.mjs')).fix1590Checks({ check, readText }));
     await stage('1.5.91: a deleted bot leaves nothing to come back, called off is not failed', async () => (await import('./smoke-fix-1591.mjs')).fix1591Checks({ check, readText }));
     await stage('1.5.94: what waits is in the title, a draft stays with its chat, a name that says what it does', async () => (await import('./smoke-fix-1594.mjs')).fix1594Checks({ check, readText }));
+    await stage('1.5.95: a scheduled draft is sent with one click, a hand-off always says how it stands, the board says what is at work', async () => (await import('./smoke-fix-1595.mjs')).fix1595Checks({ check, readText }));
     await stage('1.5.93: the step at hand can be stopped in words, the short line is not repeated', async () => (await import('./smoke-fix-1593.mjs')).fix1593Checks({ check, readText }));
     await stage('1.5.92: the bot offers the form itself, a service key goes where it is used, the reply is followed down', async () => (await import('./smoke-fix-1592.mjs')).fix1592Checks({ check, readText }));
     await stage('1.5.67: one rule for every bot - existing, new, on another machine', async () => (await import('./smoke-group-1567.mjs')).allBotsChecks({ check, toolsMod, groupsMod, readText }));
@@ -8840,7 +8841,7 @@ async function scenarioMachinesAndPolicy({ approvals, toolsMod }) {
     check('change-only: the run is told the last result and may answer "没有变化"; then no badge and no Feishu push', srv.includes('只回复「没有变化」四个字') && srv.includes("attention.quiet(") && srv.includes('else if (routine.pushFeishu && report && refs.feishu)'));
     const agentSrc14 = await readText('../src/agent.mjs');
     check('change-only: "no change" counts only when the run really checked (used a tool); otherwise it runs once more', srv.includes('NO_CHANGE.test(report) && tools === 0') && srv.includes('NO_CHANGE.test(report) && tools > 0') && srv.includes('不要凭聊天记录判断'));
-    check('change-only: the last result goes to the model only, not into the chat', srv.includes('hiddenNote: changeNote') && agentSrc14.includes("content: String(text) + (hiddenNote ?") && agentSrc14.includes("await this.record(bot.id, { kind: 'user', text: String(text), turnId, source, ...(fromBotId ? { from: fromBotId } : {}) });"));
+    check('change-only: the last result goes to the model only, not into the chat', srv.includes('hiddenNote: [routineSlotNote(routine), changeNote(strict)]') && agentSrc14.includes("content: String(text) + (hiddenNote ?") && agentSrc14.includes("await this.record(bot.id, { kind: 'user', text: String(text), turnId, source, ...(fromBotId ? { from: fromBotId } : {}) });"));
     const fsSrc = await readText('../src/feishu.mjs');
     check('feishu: results can go to every paired person directly (open_id)', fsSrc.includes('receive_id_type=open_id') && fsSrc.includes('async push(text)'));
     // Routes.
@@ -8856,7 +8857,7 @@ async function scenarioMachinesAndPolicy({ approvals, toolsMod }) {
     check('briefing: each machine answers with its own facts', facts.status === 200 && Array.isArray(facts.json?.bots) && 'waitingOnYou' in facts.json);
     await api(`/api/routines/${encodeURIComponent(briefRoutine.id)}`, { method: 'DELETE' });
     const page = await readText('../public/index.html');
-    check('briefing: the 任务 panel has the switch, time, Feishu and a try-now button; routines get the two options', ['brief-on', 'brief-time', 'brief-feishu', 'brief-try', 'rt-only-changes', 'rt-feishu'].every((id) => page.includes(`id="${id}"`)) && page.includes('没有变化（没打扰你）'));
+    check('briefing: the page has the switch, time, Feishu and a try-now button (in 设置 → 主动 since 1.5.95); routines get the two options', ['brief-on', 'brief-time', 'brief-feishu', 'brief-try', 'rt-only-changes', 'rt-feishu'].every((id) => page.includes(`id="${id}"`)) && page.includes('没有变化（没打扰你）'));
   }
   // Step 15: replies read aloud, voice messages in Feishu, files on other machines.
   {
@@ -10334,7 +10335,7 @@ async function scenarioCalm1540() {
       && page.includes("const waiting = bot.primary && !line.kind ? othersWaitingLine(`bot:${bot.id}`) : '';") && (page.match(/function statusLine\(/g) || []).length === 1);
     check('C40-2/3 the page: a hand-over is one line with its words behind a click and 做完了 / 在做; a group\'s board is one line of counts until opened (a bot\'s own checklist is not folded)',
       page.includes("return handoffRow({ sender, target, text: item.text || '', state: item.handoffState || '', ts: item.ts });") && page.includes("const fold = el('details', 'handoff-line');")
-      && page.includes("progress === 'done' ? '做完了' : '在做'") && page.includes("const fold = solo ? null : el('details', 'plan-fold');") && page.includes('(n) => `${n} 件做完`')
+      && page.includes("const HANDOFF_WORDS = { done: '做完了', doing: '在做', failed: '没做成', waiting: '等你', handed: '已交接' };") && page.includes("const fold = solo ? null : el('details', 'plan-fold');") && page.includes('(n) => `${n} 件做完`')
       && page.includes("line.appendChild(el('span', 'plan-sum-total', `${plan.tasks.length} 件事：`));"));
     check('C40-7 one way in: the main assistant\'s empty chat and the end of the first-run guide say 不知道找谁就跟它说; 新建群组 says it can be asked for in words',
       page.includes("return `不知道找谁，就跟「${primary?.name || '助理'}」说，它会交给合适的助手。`;") && page.includes("wrap.appendChild(el('div', 'empty-tip', askPrimaryTip()));") && page.includes('function handoffProgress(later, { working, replied, again })')
@@ -10558,9 +10559,9 @@ async function scenarioCalm1540() {
 
   // --- 1 + 4 over HTTP, in demo mode: the tidy demo stops on its card, then a new message --
   {
-    // At 谨慎 (1.5.67): the demo's files are the bot's own, so at 标准 it moves them without a card now.
+    // 1.5.95: at the level the hub is at (标准) - the demo asks before it moves its sample files, with a real card.
+    // (1.5.67 to 1.5.94: only at 谨慎; at 标准 the files, being the bot's own, moved without one.)
     const levelBefore = (await api('/api/policy')).json?.level;
-    if (levelBefore !== 'careful') await api('/api/policy', { method: 'PUT', body: { level: 'careful' } });
     const idle = () => until(async () => !((await api('/api/turns')).json || []).some((x) => x.botId === 'chief'), 30000);
     await idle();
     const pendingOf = async () => ((await api('/api/approvals?status=pending')).json || []).filter((a) => a.botId === 'chief' && a.status === 'pending');
@@ -10569,8 +10570,9 @@ async function scenarioCalm1540() {
     const card = await until(async () => (await pendingOf()).find((a) => a.toolName === 'shell'), 30000);
     const att = (await api('/api/attention')).json?.items?.['bot:chief'];
     check('C40-1 over HTTP: while the tidy demo waits on its card, /api/attention says what it waits on (a command) and how far the checklist is (2/3)',
-      sent.status === 200 && Boolean(card) && att?.needsYou && att.working && att.ask?.tool === 'shell' && att.doing?.total === 3 && att.doing.done === 2 && /移动/.test(att.doing.step || ''),
-      JSON.stringify({ sent: sent.status, card: Boolean(card), att }));
+      sent.status === 200 && Boolean(card) && att?.needsYou && att.working && att.ask?.tool === 'shell' && att.doing?.total === 3 && att.doing.done === 2 && /移动/.test(att.doing.step || '')
+      && levelBefore !== 'careful' && /^演示：/.test(card?.reason || ''),
+      JSON.stringify({ sent: sent.status, card: Boolean(card), level: levelBefore, reason: card?.reason, att }));
     const second = await api('/api/bots/chief/message', { method: 'POST', body: { text: '先不整理了，帮我写一封请假邮件。' } });
     const gone = await until(async () => (await pendingOf()).length === 0, 10000);
     await idle();

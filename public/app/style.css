@@ -4140,3 +4140,12 @@ html[data-theme="light"] .group.remote.off { opacity: 0.75; }
   padding-left: max(var(--msg-pad, 24px), calc((100% - var(--chat-col)) / 2));
   padding-right: max(var(--msg-pad, 24px), calc((100% - var(--chat-col)) / 2));
 }
+
+/* 1.5.95: a hand-off always says how it stands; a board row at work says what it is at */
+.handoff-state.failed { color: var(--danger, #d9534f); }
+.handoff-state.waiting { color: var(--warn-text, var(--text)); }
+.handoff-state.handed { color: var(--muted, var(--dim)); }
+.plan-task-text small.plan-doing { display: block; color: var(--muted, var(--dim)); }
+.plan-task-text small.plan-doing.late { color: var(--warn-text, var(--text)); }
+.brief-line { padding: 2px 2px 10px; }
+.brief-line a { color: inherit; text-decoration: underline; }

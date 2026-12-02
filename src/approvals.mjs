@@ -715,6 +715,21 @@ export class ApprovalQueue {
       this.settle(record.id, 'denied', reason, 'system');
       closed.push({ ...this.records.get(record.id) });
     }
+    // 1.5.95: a draft a scheduled run left for the human - their new message to that bot is their answer to it
+    // (「发」, 「改成…」), so the card closes and its send button cannot send the same post a second time.
+    let parked = 0;
+    for (const record of [...this.records.values()]) {
+      if (record.botId !== botId || record.status !== 'awaiting_human' || record.draft?.kind !== 'post') continue;
+      record.status = 'dismissed';
+      record.decidedAt = nowIso();
+      record.note = reason;
+      record.by = 'system';
+      this.records.set(record.id, record);
+      void this.onAudit({ kind: 'approval.resolved', ...record });
+      closed.push({ ...record });
+      parked += 1;
+    }
+    if (parked) this.persist();
     return closed;
   }
 

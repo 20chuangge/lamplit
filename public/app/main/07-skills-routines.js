@@ -98,20 +98,20 @@ async function loadRoutines() {
   loadNudge().catch(() => { /* older server: no daily note */ });
 }
 
-/** The daily briefing card: one switch, a time, Feishu or not. */
+/**
+ * The daily briefing: one switch, a time, Feishu or not. 1.5.95: the card is in 设置 → 主动 and is this machine's;
+ * the 任务 panel says the briefing of the machine it is about in one line (each machine has its own, 1.5.63).
+ */
 async function loadBriefing() {
   const machine = state.routinesMachine || '';
-  // Each machine has its own (1.5.63): the card says whose; off there, it is not shown at all.
-  const head = $('briefing-card')?.previousElementSibling?.querySelector('span');
-  if (head) head.textContent = machine ? `${machine} 的每日简报` : '每日简报';
-  let b;
-  try { b = await api(routinesApi('/api/briefing', machine), machine ? { quiet: true } : {}); } catch (err) {
-    if (machine) { $('briefing-card').hidden = true; if (head) head.parentElement.hidden = true; return; }
-    throw err;
+  let shown = null;
+  try { shown = await api(routinesApi('/api/briefing', machine), machine ? { quiet: true } : {}); } catch (err) {
+    if (!machine) throw err; // off there, or an older Lamplit: no line - never this machine's in its place
   }
   if ((state.routinesMachine || '') !== machine) return;
-  $('briefing-card').hidden = false;
-  if (head) head.parentElement.hidden = false;
+  briefLine($('brief-line'), shown, machine);
+  const b = machine ? await api('/api/briefing').catch(() => null) : shown;
+  if (!b || !$('brief-on')) return;
   state.briefing = b;
   $('brief-on').checked = Boolean(b.enabled);
   $('brief-time').value = b.time || '08:30';
@@ -121,8 +121,22 @@ async function loadBriefing() {
   $('brief-note').textContent = [next, last].filter(Boolean).join(' · ') || '助理会汇总过去 24 小时所有机器上的情况：要你处理的事、每个助手做完了什么、新做的页面。';
 }
 
+/** 「每日简报：每天 08:30 · 去设置」 in the 任务 panel; another machine's is changed in that machine's own settings. */
+function briefLine(line, b, machine) {
+  if (!line) return;
+  line.hidden = !b;
+  if (!b) return;
+  line.replaceChildren(el('span', null, machine ? `${machine} 的每日简报` : '每日简报'), el('span', null, b.enabled ? `：每天 ${b.time || '08:30'}` : '：没开'));
+  line.appendChild(document.createTextNode(' · '));
+  if (machine) { line.appendChild(el('span', null, '在那台机器的设置里改')); return; }
+  const go = el('a', null, '去设置');
+  go.href = '#';
+  go.addEventListener('click', (event) => { event.preventDefault(); openSettings('sec-initiative'); });
+  line.appendChild(go);
+}
+
 async function saveBriefing(extra = {}) {
-  const b = await api(routinesApi('/api/briefing'), { method: 'PUT', body: { enabled: $('brief-on').checked, time: $('brief-time').value || '08:30', feishu: $('brief-feishu').checked, ...extra } });
+  const b = await api('/api/briefing', { method: 'PUT', body: { enabled: $('brief-on').checked, time: $('brief-time').value || '08:30', feishu: $('brief-feishu').checked, ...extra } });
   state.briefing = b;
   await loadRoutines();
   return b;

@@ -1630,6 +1630,7 @@ function renderBots() {
   if ($('roster-search-wrap')) $('roster-search-wrap').hidden = false; // 1.5.84: on one machine too - it searches the chats
   renderRosterSidebar(list, { single: !grouped });
   renderRosterFilters(list); // 「N 件等你」 / 「N 个在做」 (1.5.59)
+  rosterDrawn(list); // 1.5.94: the count in the tab's title, and the box's draft follows the chat
   filterHome();
   if ($('perm-summary')) renderPermOverview();
 }

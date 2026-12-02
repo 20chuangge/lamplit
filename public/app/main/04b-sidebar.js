@@ -214,3 +214,66 @@ function watchGroupWorking() {
   state.groupWorkingTimer = setInterval(tick, 3000);
   tick();
 }
+
+/* --- what waits, in the tab's title (1.5.94) -------------------------------- */
+/** 「(2) Lamplit …」: how many chats wait on you, where a tab in the background shows it. */
+function titleWithCount(title, n) {
+  const base = String(title || '').replace(/^\(\d+\+?\) /, '');
+  return n > 0 ? `(${n > 99 ? '99+' : n}) ${base}` : base;
+}
+
+function countWaiting(list) {
+  const keys = [...new Set([...list.querySelectorAll('.bot, .group')].map(rowKey).filter(Boolean))];
+  return keys.filter((k) => rosterFilterMatch(k, 'needs')).length;
+}
+
+/* --- a draft per chat (1.5.94) ---------------------------------------------- */
+// What is being written stays with the chat it was written for: another chat has its own box, a reload keeps it,
+// and sending clears it. (Before, the words followed the reader into whichever chat was opened next.)
+const DRAFTS_KEY = 'lamplit.drafts';
+const DRAFT_MAX = 4000;
+const DRAFTS_KEEP = 40;
+let draftChat = null;
+
+function draftsRead() {
+  try { const d = JSON.parse(localStorage.getItem(DRAFTS_KEY) || '{}'); return d && typeof d === 'object' ? d : {}; } catch { return {}; }
+}
+
+/** The drafts after `text` is kept for `key`: empty drops it, the oldest go beyond DRAFTS_KEEP. */
+function draftsWith(drafts, key, text, now) {
+  const next = { ...drafts };
+  if (!key) return next;
+  const t = String(text || '').slice(0, DRAFT_MAX);
+  if (t.trim()) next[key] = { text: t, at: now }; else delete next[key];
+  const keys = Object.keys(next).sort((a, b) => (next[b].at || 0) - (next[a].at || 0));
+  for (const k of keys.slice(DRAFTS_KEEP)) delete next[k];
+  return next;
+}
+
+function draftKeep(key = currentChatKey(), text = $('composer')?.value) {
+  if (!key) return;
+  try { localStorage.setItem(DRAFTS_KEY, JSON.stringify(draftsWith(draftsRead(), key, text, Date.now()))); } catch { /* no storage: the box still works */ }
+}
+
+function draftForget() { draftKeep(currentChatKey(), ''); }
+
+/** Another chat came on screen: the box's words stay with the chat they were for, and this chat's own come back. */
+function draftsSync() {
+  const key = currentChatKey();
+  const box = $('composer');
+  if (!box || key === draftChat) return;
+  const first = draftChat === null;
+  if (draftChat) draftKeep(draftChat, box.value);
+  draftChat = key;
+  if (!key || (first && box.value)) return; // words already in the box when the page starts are left alone
+  box.value = draftsRead()[key]?.text || '';
+  if (typeof autoGrow === 'function') autoGrow(box);
+}
+
+/** The list was drawn: the title's count and the box follow it. */
+function rosterDrawn(list) {
+  document.title = titleWithCount(document.title, countWaiting(list));
+  draftsSync();
+}
+
+document.addEventListener('input', (event) => { if (event.target?.id === 'composer') draftKeep(); });

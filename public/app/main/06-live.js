@@ -25,6 +25,7 @@ async function send() {
   state.readAloudTurn = readThis;
   input.value = '';
   autoGrow(input);
+  draftForget(); // 1.5.94: sent - this chat has no draft any more
   closeSidebar();
   dropNextSteps();
 

@@ -1072,6 +1072,8 @@ export function stopsStepWords(text) {
   return STEP_NAMED.test(t) || STOP_THEN.test(t);
 }
 /** The short line for a busy bot (no model call): never the same one twice running, and how to stop now when the words speak of stopping. */
+export const STEP_CUT_ACK = '好，手上这一步停了，我按你说的来。';
+export const STEP_READ_ACK = '好，我按你说的来。';
 export const BUSY_ACK_AGAIN = '也收到了，和上一条一起看。';
 export const BUSY_ACK_STOP = '收到，这一步做完就看。要现在就停下，发一个「停」。';
 export function busyAckLine(before, said) {
@@ -1786,6 +1788,25 @@ export class AgentRuntime {
     return '';
   }
 
+  /** The step a running turn is in is cut short and the turn reads `said` now (1.5.93). -> was a step running */
+  cutStep(live, said) {
+    const had = Boolean(live.step);
+    live.inbox.push(said);
+    live.redirected = 'step';
+    live.stepCut?.abort();
+    return had;
+  }
+
+  /** One line said at once beside a running turn, with no model call: on the page and in the record, a chat's or a group's (1.5.94). */
+  async sayInPassing({ bot, group = null, turnId, source, said, answer }) {
+    const ev = { botId: bot.id, botName: bot.name, turnId, source, depth: 0, parentTurnId: null, unattended: false, aside: true, ...(group?.id ? { groupId: group.id } : {}) };
+    this.bus.emit({ type: 'turn.start', ...ev, text: said });
+    this.bus.emit({ type: 'message', ...ev, text: answer, final: true });
+    if (group?.id) await this.recordGroupMessage(group.id, { kind: 'assistant', from: bot.id, text: answer, turnId });
+    else await this.record(bot.id, { kind: 'assistant', text: answer, turnId, source, final: true });
+    this.bus.emit({ type: 'turn.end', ...ev, status: 'success', summary: answer, steps: 0 });
+  }
+
   async aside({ botId, text, turnId: providedTurnId = null, source = 'chat', group = null, busy: givenBusy = null, parts = null }) {
     const busy = givenBusy || this.busyTurn(botId);
     const bot = await this.bots.getBot(busy?.remote && group?.coordinatorId ? group.coordinatorId : botId);
@@ -1818,14 +1839,15 @@ export class AgentRuntime {
     const stoppedOnCard = busy && !busy.remote ? this.active.get(busy.turnId) : null;
     // 1.5.93: 「上一步停」 / 「停，按这个来」 while a step runs (no card open): that step is cut short and the turn
     // reads this - and whatever else came meanwhile - now, instead of after the step.
-    const cut = stoppedOnCard && !group?.id && !this.approvals.pendingForTurn?.(busy.turnId)?.length && stopsStepWords(said) ? stoppedOnCard : null;
+    // 1.5.94: in a group too (the turn of that group at work on this machine), and the answer is said where the
+    // human wrote - 1.5.93 only handed it back to the caller, and the chat page never showed it.
+    const cut = stoppedOnCard && !this.approvals.pendingForTurn?.(busy.turnId)?.length && stopsStepWords(said) ? stoppedOnCard : null;
     if (cut) {
-      const had = Boolean(cut.step);
-      cut.inbox.push(said);
-      cut.redirected = 'step';
-      await this.record(bot.id, { kind: 'user', text: said, turnId, source });
-      cut.stepCut?.abort();
-      return { turnId, text: had ? '好，手上这一步停了，我按你说的来。' : '好，我按你说的来。', redirected: true };
+      const answer = this.cutStep(cut, said) ? STEP_CUT_ACK : STEP_READ_ACK;
+      if (group?.id) await this.recordGroupMessage(group.id, { kind: 'user', from: 'user', text: said, turnId });
+      else await this.record(bot.id, { kind: 'user', text: said, turnId, source });
+      await this.sayInPassing({ bot, group, turnId, source, said, answer });
+      return { turnId, text: answer, redirected: true };
     }
     if (stoppedOnCard && this.approvals.pendingForTurn?.(busy.turnId)?.length) {
       stoppedOnCard.inbox.push(said);
@@ -3739,6 +3761,14 @@ export class AgentRuntime {
     await this.recordGroupMessage(group.id, { kind: 'user', from: 'user', text: said, turnId, to: member.id });
     const running = [...this.active.entries()].find(([, i]) => i.botId === member.id && !i.remote && Array.isArray(i.inbox));
     if (running) {
+      // 1.5.94: 「上一步停」 said in the group cuts the step of the member at the work, as in its own chat.
+      if (stopsStepWords(said)) {
+        const answer = this.cutStep(running[1], said) ? STEP_CUT_ACK : STEP_READ_ACK;
+        row.said = [...(row.said || []), { ts: nowIso(), text: said.slice(0, 600) }].slice(-6);
+        await this.boardChanged(plan);
+        await this.sayInPassing({ bot: { id: member.id, name: member.name }, group, turnId, source: 'group', said, answer });
+        return { turnId, toMember: member.id, aside: true, redirected: true };
+      }
       running[1].inbox.push(said);
       row.said = [...(row.said || []), { ts: nowIso(), text: said.slice(0, 600) }].slice(-6);
       await this.boardChanged(plan);

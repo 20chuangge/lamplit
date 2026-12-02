@@ -881,8 +881,8 @@ function auditLine(r) {
       if (c.takeover) parts.push(`接管桌面改为「${c.takeover === 'view' ? '只能看' : '能看能控'}」`);
       if (c.addRule) parts.push(`加了规则「${c.addRule.text}」（${c.addRule.action === 'allow' ? '直接做' : '先问我'}）`);
       if (c.removeRule) parts.push('删了一条规则');
-      if (c.addDeny) parts.push(`禁止命令「${c.addDeny}」`);
-      if (c.removeDeny) parts.push('删了一条禁止的命令');
+      if (c.addDeny) parts.push(`以后「${c.addDeny}」每次都先问`);
+      if (c.removeDeny) parts.push('删了一条每次都要先问的命令');
       if (c.autoApproveAll !== undefined) parts.push(c.autoApproveAll ? '改为放手' : '改为标准');
       return { icon: '⚙', text: parts.join('；') || '改了权限设置', tag: '权限' };
     }
@@ -1106,7 +1106,7 @@ function renderPermOverview() {
     ...(policy.trustPrimary ? [['主助理', '完全信任', true]] : []),
     ...(policy.readGuard === false ? [['读过网页后', '不再先问', true]] : []),
     ['我的规则', `${(policy.rules || []).length} 条`, false],
-    ['禁止命令', `${(policy.extraDeny || []).length} 条自定义`, false],
+    ['每次都要先问的命令', `${(policy.extraDeny || []).length} 条自定义`, false],
   ];
   renderRememberedAll(); // 「以后都允许的」, further down the same page (1.5.62)
   summary.innerHTML = '';

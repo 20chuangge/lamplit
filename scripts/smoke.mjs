@@ -339,6 +339,7 @@ async function main() {
     await stage('1.5.89: one word for a bot, work that could not be done is not shown as done', async () => (await import('./smoke-fix-1589.mjs')).fix1589Checks({ check, readText }));
     await stage('1.5.90: five things said twice, said wrongly or said for nothing', async () => (await import('./smoke-fix-1590.mjs')).fix1590Checks({ check, readText }));
     await stage('1.5.91: a deleted bot leaves nothing to come back, called off is not failed', async () => (await import('./smoke-fix-1591.mjs')).fix1591Checks({ check, readText }));
+    await stage('1.5.94: what waits is in the title, a draft stays with its chat, a name that says what it does', async () => (await import('./smoke-fix-1594.mjs')).fix1594Checks({ check, readText }));
     await stage('1.5.93: the step at hand can be stopped in words, the short line is not repeated', async () => (await import('./smoke-fix-1593.mjs')).fix1593Checks({ check, readText }));
     await stage('1.5.92: the bot offers the form itself, a service key goes where it is used, the reply is followed down', async () => (await import('./smoke-fix-1592.mjs')).fix1592Checks({ check, readText }));
     await stage('1.5.67: one rule for every bot - existing, new, on another machine', async () => (await import('./smoke-group-1567.mjs')).allBotsChecks({ check, toolsMod, groupsMod, readText }));
@@ -10456,6 +10457,8 @@ async function scenarioCalm1540() {
         { content: '', toolCalls: [sh('a1', 'node long.js'), sh('a2', 'node next.js')] },
         say('好，按新字体重做了。'),
       ] });
+      const said94 = [];
+      s.rt.record = async (_id, m) => { said94.push(m); };
       s.rt.registry.get('shell').run = async (a, ctx) => {
         s.ran.push(a.command);
         sig = ctx?.signal;
@@ -10471,7 +10474,9 @@ async function scenarioCalm1540() {
       check('STOP93-2 「上一步停，按这个字体来」 sent while a step runs cuts that step short and the turn reads it at once (12-02: it answered 「收到，这一步做完就看。」 and the step ran to its end): the answer says the step was stopped, the reply\'s other calls are not run, the turn goes on - it is not ended - and is told the step was interrupted and to follow the words',
         said?.redirected === true && said.text === '好，手上这一步停了，我按你说的来。' && sig?.aborted === true && took < 5000 && r.status === 'success'
         && s.ran.join('|') === 'node long.js' && second.some((m) => m.role === 'tool' && /SKIPPED_NEW_MESSAGE/.test(m.content))
-        && /上一步停，按这个字体来/.test(lastUser?.content || '') && /那一步已经被打断/.test(lastUser?.content || '') && /按新字体重做了/.test(r.summary || '') && !s.ev.some((e) => e.aside),
+        && /上一步停，按这个字体来/.test(lastUser?.content || '') && /那一步已经被打断/.test(lastUser?.content || '') && /按新字体重做了/.test(r.summary || '')
+        // 1.5.94: the answer is said on the page (1.5.93 only handed it back, and the chat never showed it).
+        && s.ev.some((e) => e.type === 'message' && e.aside && e.text === '好，手上这一步停了，我按你说的来。') && said94.some((m) => m.kind === 'assistant' && m.text === '好，手上这一步停了，我按你说的来。'),
         JSON.stringify({ said, aborted: sig?.aborted, took, status: r.status, ran: s.ran, lastUser }));
 
       const k = harness({ id: 'c93ack', onCard: () => {}, script: [say('不该问到模型')] });
@@ -10482,6 +10487,47 @@ async function scenarioCalm1540() {
         JSON.stringify(lines) === JSON.stringify(['收到，这一步做完就看。','也收到了，和上一条一起看。', '收到，这一步做完就看。要现在就停下，发一个「停」。'])
         && k.calls() === 0 && k.rt.active.get('turn_ack').inbox.length === 3 && !k.rt.active.get('turn_ack').redirected,
         JSON.stringify({ lines, calls: k.calls() }));
+
+      // 1.5.94: the same words said in a group cut the step of that group's turn at work here, and the answer is said in the group.
+      const group94 = { id: 'g94', name: '内容', coordinatorId: 'c94g', members: [{ id: 'c94g', name: '测' }, { id: 'm94', name: '发布' }] };
+      let gsig = null;
+      const grec = [];
+      const g = harness({ id: 'c94g', onCard: () => {}, script: [
+        { content: '', toolCalls: [sh('a1', 'node long.js'), sh('a2', 'node next.js')] },
+        say('好，改成竖版了。'),
+      ] });
+      g.rt.recordGroupMessage = async (id, m) => { grec.push({ id, ...m }); };
+      g.rt.registry.get('shell').run = async (a, ctx) => {
+        g.ran.push(a.command);
+        gsig = ctx?.signal;
+        setTimeout(() => { g.rt.aside({ botId: 'c94g', text: '上一步停，改成竖版', source: 'group', busy: g.rt.busyTurn('c94g'), group: group94 }).catch(() => {}); }, 5);
+        await new Promise((resolve, reject) => { ctx.signal.addEventListener('abort', () => reject(Object.assign(new Error('stopped'), { code: 'ABORTED' })), { once: true }); setTimeout(resolve, 8000); });
+        return { exitCode: 0, stdout: 'done' };
+      };
+      const g0 = Date.now();
+      const gr = await g.rt.runTurn({ botId: 'c94g', text: '做封面' });
+      check('STOP94-1 「上一步停，改成竖版」 said in a group cuts the running step of that group\'s turn at work on this machine, as in a chat; the words and the answer 「好，手上这一步停了，我按你说的来。」 are in the group\'s record and on the page (1.5.93 said the answer to nobody: the chat page never showed it); a member on another machine is as before',
+        gsig?.aborted === true && Date.now() - g0 < 5000 && gr.status === 'success' && g.ran.join('|') === 'node long.js'
+        && grec.some((m) => m.id === 'g94' && m.kind === 'user' && m.text === '上一步停，改成竖版') && grec.some((m) => m.id === 'g94' && m.kind === 'assistant' && m.from === 'c94g' && m.text === '好，手上这一步停了，我按你说的来。')
+        && g.ev.some((e) => e.type === 'message' && e.aside && e.groupId === 'g94' && e.text === '好，手上这一步停了，我按你说的来。'),
+        JSON.stringify({ aborted: gsig?.aborted, status: gr.status, ran: g.ran, grec }));
+
+      // The one member at the group's work, named by nobody: its step is cut too; other words reach it as before.
+      const w = harness({ id: 'c94w', onCard: () => {}, script: [say('不该问到模型')] });
+      const wrec = [];
+      w.rt.recordGroupMessage = async (id, m) => { wrec.push(m); };
+      w.rt.boardChanged = async () => {};
+      const live94 = { controller: new AbortController(), botId: 'm94', task: '发布', startedAt: Date.now(), steps: 1, step: { name: 'shell', args: {}, startedAt: Date.now() }, stepCut: new AbortController(), last: '', inbox: [], depth: 1 };
+      w.rt.active.set('turn_m94', live94);
+      const row94 = { owner: 'm94', status: 'doing' };
+      const plain94 = await w.rt.wordToMember({ group: group94, plan: {}, row: row94, member: group94.members[1], text: '标题再大一点' });
+      const before = { aborted: live94.stepCut.signal.aborted, redirected: live94.redirected, acks: wrec.filter((m) => m.kind === 'assistant').length };
+      const cut94 = await w.rt.wordToMember({ group: group94, plan: {}, row: row94, member: group94.members[1], text: '这一步停掉' });
+      check('STOP94-2 in a group where one member is at the work and nobody is named, 「这一步停掉」 cuts that member\'s step and it answers in the group under its own name; words that are not a stop reach its turn as before, with no answer and no model call',
+        plain94.aside === true && !plain94.redirected && before.aborted === false && !before.redirected && before.acks === 0
+        && cut94.redirected === true && live94.stepCut.signal.aborted === true && live94.redirected === 'step' && live94.inbox.join('|') === '标题再大一点|这一步停掉' && row94.said.length === 2
+        && wrec.some((m) => m.kind === 'assistant' && m.from === 'm94' && m.text === '好，手上这一步停了，我按你说的来。') && w.calls() === 0 && !live94.controller.signal.aborted,
+        JSON.stringify({ plain94, before, cut94, inbox: live94.inbox, wrec }));
     }
 
     // The checklist: no step done since the new message -> it waits for the human instead of coming back with the same card.

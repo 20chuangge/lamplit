@@ -818,7 +818,7 @@ const SNAPSHOT_EXPRESSION = `(() => {
       const label = el.labels && el.labels[0] ? el.labels[0].innerText : '';
       return clean(label || el.getAttribute('placeholder') || el.getAttribute('title') || el.value || el.name || '');
     }
-    return clean(el.innerText || el.getAttribute('title') || el.value || el.getAttribute('alt') || el.name || '');
+    return clean(el.innerText || el.getAttribute('title') || el.value || el.getAttribute('alt') || el.name || (el.shadowRoot ? el.shadowRoot.textContent : '') || '');
   };
 
   const roleOf = (el) => {
@@ -841,20 +841,35 @@ const SNAPSHOT_EXPRESSION = `(() => {
   // divs (12-02: a post's 「⋯」 menu opened, and its Delete row was in the text but had no ref, so the bot
   // could only reach it with a page script). The pointer cursor is what tells a person; the outermost
   // element that has it stands for the row.
-  const marked = new Set(document.querySelectorAll(SELECTOR));
-  const pool = [...marked];
-  let scanned = 0;
-  for (const el of (document.body ? document.body.querySelectorAll('div,span,li,td,p,img,svg,i') : [])) {
-    if (scanned++ > 6000 || pool.length > 1500) break;
-    if (marked.has(el)) continue;
-    if (getComputedStyle(el).cursor !== 'pointer') continue;
-    const up = el.parentElement;
-    if (up && getComputedStyle(up).cursor === 'pointer') continue;
-    if (el.closest(SELECTOR)) continue;
-    if (String(el.innerText || '').trim().length > 80) continue; // a whole card is not a button
-    pool.push(el);
+  // 1.5.98: and what sits inside a component's own tree (an open shadow root): a page built from such
+  // components showed the bot almost nothing to press, and it wrote a page script for every step (12-03, a
+  // video site's studio: three minutes of scripts that walked those trees by hand).
+  const roots = [document];
+  for (let i = 0; i < roots.length && roots.length < 400; i += 1) {
+    for (const host of roots[i].querySelectorAll('*')) if (host.shadowRoot && roots.length < 400) roots.push(host.shadowRoot);
   }
-  if (pool.length > marked.size) pool.sort((a, b) => (a.compareDocumentPosition(b) & 4 ? -1 : 1));
+  const upOf = (el) => el.parentElement || (el.getRootNode && el.getRootNode().host) || null;
+  const pool = [];
+  let scanned = 0;
+  for (const root of roots) {
+    const marked = new Set(root.querySelectorAll(SELECTOR));
+    const here = [...marked];
+    const scope = root === document ? document.body : root;
+    for (const el of (scope ? scope.querySelectorAll('div,span,li,td,p,img,svg,i') : [])) {
+      if (scanned++ > 6000 || pool.length + here.length > 1500) break;
+      if (marked.has(el)) continue;
+      if (getComputedStyle(el).cursor !== 'pointer') continue;
+      const up = upOf(el);
+      if (up && getComputedStyle(up).cursor === 'pointer') continue;
+      let inside = false;
+      for (let n = upOf(el); n && !inside; n = upOf(n)) inside = Boolean(n.matches && n.matches(SELECTOR));
+      if (inside) continue;
+      if (String(el.innerText || '').trim().length > 80) continue; // a whole card is not a button
+      here.push(el);
+    }
+    if (here.length > marked.size) here.sort((a, b) => (a.compareDocumentPosition(b) & 4 ? -1 : 1));
+    pool.push(...here);
+  }
 
   const all = [];
   for (const el of pool) {
@@ -902,6 +917,7 @@ const SNAPSHOT_EXPRESSION = `(() => {
       if (SKIP.has(tag)) continue;
       const isBlock = BLOCK.has(tag);
       if (isBlock) chunks.push('\\n');
+      if (child.shadowRoot) walk(child.shadowRoot);
       walk(child);
       if (isBlock) chunks.push('\\n');
     }
@@ -942,6 +958,12 @@ function resolveExpression({ ref, selector }) {
     if (!el.isConnected) return { ok: false, code: 'STALE_REF', message: 'the element for ' + REF + ' left the DOM (page changed); run browser_snapshot again' };
   } else if (SEL) {
     try { el = document.querySelector(SEL); } catch (e) { return { ok: false, code: 'BAD_SELECTOR', message: e.message }; }
+    if (!el) { // 1.5.98: inside a component's own tree
+      const roots = [document];
+      for (let i = 0; i < roots.length && roots.length < 400 && !el; i += 1) {
+        for (const host of roots[i].querySelectorAll('*')) if (host.shadowRoot) { roots.push(host.shadowRoot); el = el || host.shadowRoot.querySelector(SEL); }
+      }
+    }
     if (!el) return { ok: false, code: 'ELEMENT_NOT_FOUND', message: 'nothing matches selector ' + SEL };
   } else {
     return { ok: false, code: 'BAD_ARGS', message: 'pass ref or selector' };
@@ -1548,7 +1570,12 @@ class BrowserManager {
   /** A cheap mark of what the page shows, to tell whether a press changed anything. '' when it cannot be read. */
   async pageMark() {
     const res = await this.evaluateRaw(`(() => { const b = document.body; if (!b) return '';
-      return [location.href, b.innerHTML.length, b.querySelectorAll(':checked').length].join('|'); })()`).catch(() => null);
+      let size = b.innerHTML.length; let checked = b.querySelectorAll(':checked').length;
+      const roots = [document];
+      for (let i = 0; i < roots.length && roots.length < 400; i += 1) {
+        for (const host of roots[i].querySelectorAll('*')) if (host.shadowRoot && roots.length < 400) { const r = host.shadowRoot; roots.push(r); size += r.innerHTML.length; checked += r.querySelectorAll(':checked').length; }
+      }
+      return [location.href, size, checked].join('|'); })()`).catch(() => null);
     return res?.ok && typeof res.value === 'string' ? res.value : '';
   }
 

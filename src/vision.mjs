@@ -39,7 +39,8 @@ export const VISION_PROVIDERS = [
   { id: 'zhipu', label: '智谱 GLM-4V（有免费模型）', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4v-flash', keyUrl: 'https://open.bigmodel.cn/usercenter/apikeys' },
   { id: 'openai', label: 'OpenAI GPT-4o mini', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', keyUrl: 'https://platform.openai.com/api-keys' },
   // 1.5.96: one account for looking, pictures and videos.
-  { id: 'openrouter', label: 'OpenRouter Gemini 2.5 Flash（需要海外网络）', baseUrl: 'https://openrouter.ai/api/v1', model: 'google/gemini-2.5-flash', keyUrl: 'https://openrouter.ai/settings/keys' },
+  // 1.5.98: the model named in 1.5.96 (google/gemini-2.5-flash) was no longer served there - checked against its public list.
+  { id: 'openrouter', label: 'OpenRouter Gemini Flash（需要海外网络）', baseUrl: 'https://openrouter.ai/api/v1', model: 'google/gemini-3.8-flash', keyUrl: 'https://openrouter.ai/settings/keys' },
   { id: 'custom', label: '自定义（OpenAI 兼容）', baseUrl: '', model: '', keyUrl: '' },
 ];
 export const VISION_PRESET = VISION_PROVIDERS[0];
@@ -126,6 +127,17 @@ export function imageMime(file) {
   return MIME_BY_EXT[path.extname(String(file)).toLowerCase()] || null;
 }
 
+/**
+ * 1.5.98: a model name a service has stopped serving is sent as the one that took its place - a saved setting
+ * (or the name typed without its maker) keeps working instead of failing every look with 「模型名不对」.
+ */
+const RETIRED_MODELS = { 'openrouter.ai': { 'google/gemini-2.5-flash': 'google/gemini-3.8-flash', 'gemini-2.5-flash': 'google/gemini-3.8-flash' } };
+export function servedModel(baseUrl, model) {
+  let host = '';
+  try { host = new URL(String(baseUrl || '')).hostname; } catch { /* not an address */ }
+  return RETIRED_MODELS[host]?.[String(model || '').trim()] || model;
+}
+
 /** Ask the vision model about one image. -> {text, model, latencyMs} */
 export async function describeImage(service, bytes, mime, question, { timeoutMs = 150000, fetchImpl = fetch } = {}) {
   if (!service) {
@@ -142,7 +154,7 @@ export async function describeImage(service, bytes, mime, question, { timeoutMs 
       method: 'POST',
       headers: { authorization: `Bearer ${service.apiKey}`, 'content-type': 'application/json' },
       body: JSON.stringify({
-        model: service.model,
+        model: servedModel(service.baseUrl, service.model),
         max_tokens: 1500,
         temperature: 0.2,
         messages: [{

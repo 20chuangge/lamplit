@@ -54,7 +54,7 @@ export const IMAGE_SERVICES = [
   { id: 'openai', label: 'OpenAI（gpt-image-1 等）', kind: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-image-1', models: ['gpt-image-1', 'gpt-image-1-mini', 'dall-e-3'], keyUrl: 'https://platform.openai.com/api-keys' },
   { id: 'google', label: 'Google Imagen（Gemini API）', kind: 'openai', noSize: true, baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'imagen-4.0-generate-001', models: ['imagen-4.0-generate-001', 'imagen-4.0-fast-generate-001', 'imagen-4.0-ultra-generate-001'], keyUrl: 'https://aistudio.google.com/apikey' },
   // 1.5.96: OpenRouter's own Images API (POST /images) - the account that already makes the videos.
-  { id: 'openrouter', label: 'OpenRouter（Seedream / Gemini / GPT Image / FLUX，需要海外网络）', kind: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'bytedance-seed/seedream-4.5', models: ['bytedance-seed/seedream-4.5', 'google/gemini-2.5-flash-image', 'openai/gpt-image-1', 'black-forest-labs/flux.2-pro'], keyUrl: 'https://openrouter.ai/settings/keys' },
+  { id: 'openrouter', label: 'OpenRouter（Seedream / Gemini / GPT Image / FLUX，需要海外网络）', kind: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'bytedance-seed/seedream-4.5', models: ['bytedance-seed/seedream-4.5', 'google/gemini-3.1-flash-image', 'openai/gpt-image-2', 'black-forest-labs/flux.2-max'], keyUrl: 'https://openrouter.ai/settings/keys' }, // 1.5.98: names from its own list of picture models (three of the 1.5.96 ones were not on it)
   { id: 'custom', label: '自定义（OpenAI 兼容）', kind: 'openai', baseUrl: '', model: '', models: [], keyUrl: '' },
 ];
 export const VIDEO_SERVICES = [

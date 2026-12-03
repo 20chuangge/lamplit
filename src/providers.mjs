@@ -18,6 +18,10 @@
  *            proxies and self-hosted deployments all change it)
  *   models   suggestions for the model field; free text always wins
  *   keyUrl   where a human actually gets a key (shown in the UI)
+ *
+ * 1.5.100: every list below was read against the service's own public page on 2026-12-03 (a name written
+ * from memory is a guess). What a service no longer lists is gone from here; what could not be told from
+ * its pages was left as it was.
  */
 
 export const PROVIDER_PRESETS = {
@@ -32,7 +36,9 @@ export const PROVIDER_PRESETS = {
     label: 'OpenAI',
     kind: 'openai',
     baseUrl: 'https://api.openai.com/v1',
-    models: ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'o4-mini'],
+    // o4-mini was shut down on 2026-10-23. The three left are served until 2027-01-14; the models after them
+    // take function calls through another interface (Responses), which this app does not speak yet.
+    models: ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1'],
     keyUrl: 'https://platform.openai.com/api-keys',
     blurb: 'ChatGPT 那家；国内要能连上它',
   },
@@ -48,7 +54,7 @@ export const PROVIDER_PRESETS = {
     label: '月之暗面 Kimi',
     kind: 'openai',
     baseUrl: 'https://api.moonshot.cn/v1',
-    models: ['kimi-k2-0905-preview', 'moonshot-v1-128k', 'moonshot-v1-32k', 'moonshot-v1-8k'],
+    models: ['kimi-k3.1-pro', 'kimi-k3.1-pro-highspeed', 'kimi-k3'],
     keyUrl: 'https://platform.moonshot.cn/console/api-keys',
     blurb: 'Kimi：长文章读得多',
   },
@@ -56,7 +62,7 @@ export const PROVIDER_PRESETS = {
     label: '智谱 GLM',
     kind: 'openai',
     baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
-    models: ['glm-4-plus', 'glm-4-air', 'glm-4-flash'],
+    models: ['glm-5.4', 'glm-5.3-flash', 'glm-4.7-flash', 'glm-4-plus'],
     keyUrl: 'https://bigmodel.cn/usercenter/apikeys',
     blurb: '智谱：国内的，中文好',
   },
@@ -69,13 +75,13 @@ export const PROVIDER_PRESETS = {
     blurb: '通义：阿里的，国内稳',
   },
   // 1.5.54: the site has always said 豆包 works; Volcengine Ark speaks OpenAI's format (its own docs:
-  // base URL https://ark.cn-beijing.volces.com/api/v3, a model ID such as doubao-seed-1-6-251015, or an
+  // base URL https://ark.cn-beijing.volces.com/api/v3, a model ID such as doubao-seed-2-0-lite-260428, or an
   // endpoint ID 「ep-…」 from the Ark console).
   doubao: {
     label: '字节豆包（火山方舟）',
     kind: 'openai',
     baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
-    models: ['doubao-seed-1-6-251015'],
+    models: ['doubao-seed-2-0-lite-260428', 'doubao-seed-2-1-pro-260915', 'doubao-seed-2-1-lite-260915', 'doubao-seed-2-0-mini-260428'],
     keyUrl: 'https://console.volcengine.com/ark',
     note: '在火山方舟控制台开通模型、建一个 API Key。模型填控制台里的模型 ID，或者接入点 ID（ep- 开头）。',
     blurb: '豆包：字节的，在火山方舟开通',
@@ -84,7 +90,7 @@ export const PROVIDER_PRESETS = {
     label: 'MiniMax',
     kind: 'openai',
     baseUrl: 'https://api.minimax.chat/v1',
-    models: ['MiniMax-M1', 'abab6.5s-chat'],
+    models: ['MiniMax-M3.1-Flash', 'MiniMax-M3'],
     keyUrl: 'https://platform.minimaxi.com/user-center/basic-information/interface-key',
     blurb: 'MiniMax：国内的，能读很长的文字',
   },
@@ -92,7 +98,7 @@ export const PROVIDER_PRESETS = {
     label: '腾讯混元',
     kind: 'openai',
     baseUrl: 'https://api.hunyuan.cloud.tencent.com/v1',
-    models: ['hunyuan-turbos-latest', 'hunyuan-large'],
+    models: ['hunyuan-turbos-latest', 'hunyuan-lite'],
     keyUrl: 'https://console.cloud.tencent.com/hunyuan/api-key',
     blurb: '混元：腾讯的',
   },
@@ -116,7 +122,7 @@ export const PROVIDER_PRESETS = {
     label: 'OpenRouter（聚合）',
     kind: 'openai',
     baseUrl: 'https://openrouter.ai/api/v1',
-    models: ['anthropic/claude-sonnet-4.5', 'google/gemini-2.5-pro', 'deepseek/deepseek-chat'],
+    models: ['anthropic/claude-sonnet-5.5', 'google/gemini-3.8-flash', 'deepseek/deepseek-v4.1-flash'],
     keyUrl: 'https://openrouter.ai/keys',
     blurb: '一个账号用国外很多家模型；国内要能连上它',
   },
@@ -124,14 +130,14 @@ export const PROVIDER_PRESETS = {
     label: 'Groq（极快推理）',
     kind: 'openai',
     baseUrl: 'https://api.groq.com/openai/v1',
-    models: ['llama-3.3-70b-versatile', 'qwen/qwen3-32b'],
+    models: ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b'],
     keyUrl: 'https://console.groq.com/keys',
   },
   together: {
     label: 'Together AI',
     kind: 'openai',
     baseUrl: 'https://api.together.xyz/v1',
-    models: ['meta-llama/Llama-3.3-70B-Instruct-Turbo'],
+    models: ['deepseek-ai/DeepSeek-V4.1-Flash', 'moonshotai/Kimi-K3', 'Qwen/Qwen3.8-Flash'],
     keyUrl: 'https://api.together.ai/settings/api-keys',
   },
   mistral: {
@@ -145,14 +151,14 @@ export const PROVIDER_PRESETS = {
     label: 'xAI Grok',
     kind: 'openai',
     baseUrl: 'https://api.x.ai/v1',
-    models: ['grok-4', 'grok-3', 'grok-3-mini'],
+    models: ['grok-4.7', 'grok-4.6', 'grok-4.3'],
     keyUrl: 'https://console.x.ai',
   },
   gemini: {
     label: 'Google Gemini（OpenAI 兼容口）',
     kind: 'openai',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    models: ['gemini-2.5-pro', 'gemini-2.5-flash'],
+    models: ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-4-neon'],
     keyUrl: 'https://aistudio.google.com/apikey',
     blurb: '谷歌的；国内要能连上它',
   },
@@ -160,7 +166,7 @@ export const PROVIDER_PRESETS = {
     label: 'Anthropic Claude',
     kind: 'anthropic',
     baseUrl: 'https://api.anthropic.com/v1',
-    models: ['claude-sonnet-4-5', 'claude-opus-4-1', 'claude-haiku-4-5'],
+    models: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'],
     keyUrl: 'https://console.anthropic.com/settings/keys',
     blurb: 'Claude 那家；国内要能连上它',
   },

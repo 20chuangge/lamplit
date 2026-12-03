@@ -216,12 +216,10 @@ async function openAiComplete(cfg, messages, opts = {}) {
   }
 
   const { tools, temperature = 0.2, maxTokens = 4096 } = opts;
-  const body = {
-    model: cfg.model,
-    messages: toWireMessages(messages),
-    temperature,
-    max_tokens: maxTokens,
-  };
+  const body = { model: cfg.model, messages: toWireMessages(messages) };
+  // 1.5.100: what this model has refused once is not sent to it again (see adaptBody).
+  if (!cfg.noTemperature) body.temperature = temperature;
+  body[cfg.completionTokens ? 'max_completion_tokens' : 'max_tokens'] = maxTokens;
   debugWire({ kind: 'request', model: cfg.model, messages: body.messages, tools: (tools || []).map((t) => t.function?.name) });
   if (tools && tools.length) {
     body.tools = tools;
@@ -247,6 +245,29 @@ function requestSignal(cfg, signal, timeoutMs) {
 /** Provider hiccups worth another try: rate limits and server-side errors. */
 const RETRY_STATUS = new Set([429, 500, 502, 503, 504, 529]);
 const RETRY_DELAYS_MS = [1500, 4000];
+
+/**
+ * 1.5.100: newer models set their own sampling, or count the answer under another name, and say so with a 400
+ * that names the parameter (Kimi K3.1: temperature is fixed; OpenAI's newer ones: max_completion_tokens). The
+ * body is changed to what the model takes and the client remembers it: one wasted request per model, and a
+ * new model name is not a name that fails on the first message.
+ * -> true when the body was changed and the request is worth sending again
+ */
+export function adaptBody(cfg, body, detail) {
+  const said = String(detail || '');
+  if (body.temperature !== undefined && /temperature/i.test(said)) {
+    delete body.temperature;
+    cfg.noTemperature = true;
+    return true;
+  }
+  if (body.max_tokens !== undefined && /max_completion_tokens/.test(said)) {
+    body.max_completion_tokens = body.max_tokens;
+    delete body.max_tokens;
+    cfg.completionTokens = true;
+    return true;
+  }
+  return false;
+}
 
 async function postChat(cfg, body, composed, { stream }) {
   // Retries happen before any reply byte is read, so a stream never repeats.
@@ -275,6 +296,7 @@ async function postChat(cfg, body, composed, { stream }) {
 
     if (res.ok) return res;
     const text = await res.text().catch(() => '');
+    if (res.status === 400 && adaptBody(cfg, body, text)) continue;
     if (canRetry && RETRY_STATUS.has(res.status)) {
       await waitFor(RETRY_DELAYS_MS[attempt], composed);
       continue;

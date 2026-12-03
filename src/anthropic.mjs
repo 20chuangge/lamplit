@@ -262,7 +262,7 @@ export function createAnthropicClient({ baseUrl, apiKey, model, timeoutMs } = {}
   const cfg = {
     baseUrl: (baseUrl || env('ASSIST_BASE_URL', 'https://api.anthropic.com/v1')).replace(/\/+$/, ''),
     apiKey: apiKey || env('ASSIST_API_KEY', ''),
-    model: model || env('ASSIST_MODEL', 'claude-sonnet-4-5'),
+    model: model || env('ASSIST_MODEL', 'claude-sonnet-5-5'),
     timeoutMs: timeoutMs || Number(env('ASSIST_MODEL_TIMEOUT_MS', '120000')),
   };
 
@@ -277,13 +277,21 @@ export function createAnthropicClient({ baseUrl, apiKey, model, timeoutMs } = {}
         messages: toAnthropicMessages(rest),
       };
       if (system) body.system = system;
-      if (opts.temperature !== undefined) body.temperature = opts.temperature;
+      // 1.5.100: the current Claude models set their own sampling and answer a temperature with a 400
+      // (the settings page's connection test sends one); what a model has refused is left out from then on.
+      if (opts.temperature !== undefined && !cfg.noTemperature) body.temperature = opts.temperature;
       const tools = toAnthropicTools(opts.tools);
       if (tools.length) body.tools = tools;
-      if (typeof opts.onDelta === 'function') {
-        return streamMessages(cfg, body, { signal: opts.signal, timeoutMs: opts.timeoutMs, onDelta: opts.onDelta });
+      const send = () => (typeof opts.onDelta === 'function' ? streamMessages : plainMessages)(cfg, body, { signal: opts.signal, timeoutMs: opts.timeoutMs, onDelta: opts.onDelta });
+      try {
+        return await send();
+      } catch (err) {
+        const said = String(err?.message || '');
+        if (body.temperature === undefined || !/HTTP 400/.test(said) || !/temperature/i.test(said)) throw err;
+        delete body.temperature;
+        cfg.noTemperature = true;
+        return send();
       }
-      return plainMessages(cfg, body, { signal: opts.signal, timeoutMs: opts.timeoutMs, onDelta: opts.onDelta });
     },
   };
 }

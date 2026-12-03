@@ -1794,6 +1794,14 @@ class BrowserManager {
           if (el.isContentEditable) { const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return true; }
           return false;
         })()`);
+        // 1.5.100: an editor with its own idea of the caret writes where IT last saw the caret - the click above
+        // put that in the middle of the field - and a caret a script sets reaches it too late (12-03: the tags
+        // went in after the first line of a description, and the whole text was typed again). The key a person
+        // uses is pressed, and the editor is given a moment to see it.
+        if (rich) {
+          await pressKey(page, parseKey('Ctrl+End'));
+          await sleep(40);
+        }
       } else if (rich) {
         await this.evaluateRaw(`(() => {
           const el = document.activeElement;
@@ -1802,6 +1810,15 @@ class BrowserManager {
           return true;
         })()`);
         await pressKey(page, parseKey('Backspace'));
+        // 1.5.100: an editor that keeps its own selection may drop the one a script set, and Backspace then
+        // takes one character (12-03: 「…_15s」 stayed as 「…_15」 in front of the new text). The keys a person
+        // uses - select all, delete - are tried when something is still there.
+        for (let i = 0; i < 2; i += 1) {
+          if (!String((await this.readFieldValue()) ?? '').trim()) break;
+          await sleep(60);
+          await pressKey(page, parseKey('Ctrl+A'));
+          await pressKey(page, parseKey('Backspace'));
+        }
       } else {
         await this.evaluateRaw(`(() => {
           const el = document.activeElement;
@@ -1814,10 +1831,28 @@ class BrowserManager {
       const before = append ? String((await this.readFieldValue()) ?? '') : '';
 
       if (rich && text.includes('\n')) {
+        // 1.5.100: such an editor draws again after Enter, and a line sent while it does is lost (12-03: of
+        // eleven lines one was missing, another one each try - the bot then wrote the text with a page script
+        // and the page broke). Each line is looked for once it is typed, and typed again when it is not there.
         const lines = text.split('\n');
+        const flat = (v) => String(v ?? '').replace(/\s+/g, '');
+        // A line has arrived when the field holds it once more than before - wherever it landed: a line that
+        // went in somewhere else is not typed a second and a third time.
+        const times = (hay, needle) => hay.split(needle).length - 1;
         for (let i = 0; i < lines.length; i += 1) {
-          if (lines[i]) await page.send('Input.insertText', { text: lines[i] });
-          if (i < lines.length - 1) await pressKey(page, parseKey('Enter'));
+          if (lines[i]) {
+            const want = flat(lines[i]);
+            for (let n = 0; n < 3; n += 1) {
+              const had = want ? times(flat(await this.readFieldValue()), want) : 0;
+              await page.send('Input.insertText', { text: lines[i] });
+              if (!want) break;
+              await sleep(25);
+              if (times(flat(await this.readFieldValue()), want) > had) break;
+              await sleep(160);
+              if (times(flat(await this.readFieldValue()), want) > had) break;
+            }
+          }
+          if (i < lines.length - 1) { await pressKey(page, parseKey('Enter')); await sleep(45); }
         }
       } else {
         await page.send('Input.insertText', { text });
@@ -1841,6 +1876,8 @@ class BrowserManager {
         actual = await this.readFieldValue();
       }
       const matched = rich || append ? squeeze(actual) === squeeze(before + text) : actual === text;
+      // 1.5.100: what is not in the field is named, so the next step is those lines - not the whole text again.
+      const missing = matched ? [] : text.split('\n').map((l) => l.trim()).filter((l) => l && !squeeze(actual).includes(squeeze(l))).slice(0, 12);
       let submitted = false;
       if (args?.submit) {
         await page.send('Input.dispatchKeyEvent', {
@@ -1861,6 +1898,9 @@ class BrowserManager {
         typed: { tag, name, text, ...(append ? { append: true } : {}) },
         value: actual ?? '',
         matched,
+        ...(matched ? {} : { hint: missing.length
+          ? 'The field does not hold all of the text: the lines in "missing" are not there. Put the caret where they belong and type only those (append: true writes at the end) - do not write the text with a page script.'
+          : 'The field holds something else than the text (extra or changed characters): read "value" before going on.', ...(missing.length ? { missing } : {}) }),
         submitted,
         url: location?.url || '',
       };

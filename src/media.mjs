@@ -13,7 +13,7 @@
  *                images: POST /images/generations (OpenAI shape)
  *                videos: POST /contents/generations/tasks; GET .../tasks/:id
  *   openai       any OpenAI-compatible /images/generations (no video); Zhipu
- *                CogView and Google Imagen speak it too
+ *                CogView and Google Gemini pictures speak it too
  *   dashscope    Alibaba Bailian (Wanxiang, Qwen-Image), asynchronous:
  *                POST /services/aigc/text2image/image-synthesis or
  *                /services/aigc/video-generation/video-synthesis with
@@ -45,23 +45,25 @@ import { hostNote, outOfMoney } from './vision.mjs';
 
 const MEDIA_FILE = path.join(P.dataDir, 'media.json');
 
+// 1.5.100: the names below were read against each service's own public pages on 2026-12-03. Ark had retired
+// every Seedream and Seedance name listed here, OpenAI its gpt-image-1 family and dall-e-3, Google all of Imagen.
 export const IMAGE_SERVICES = [
   { id: 'siliconflow', label: '硅基流动（Kolors / Qwen-Image / FLUX）', kind: 'siliconflow', baseUrl: 'https://api.siliconflow.cn/v1', model: 'Kwai-Kolors/Kolors', models: ['Kwai-Kolors/Kolors', 'Qwen/Qwen-Image', 'black-forest-labs/FLUX.1-dev', 'black-forest-labs/FLUX.1-schnell'], keyUrl: 'https://cloud.siliconflow.cn/account/ak' },
-  { id: 'ark', label: '火山方舟 豆包 Seedream', kind: 'ark', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', model: 'doubao-seedream-4-0-250828', models: ['doubao-seedream-4-5-251128', 'doubao-seedream-4-0-250828', 'doubao-seedream-3-0-t2i-250415'], keyUrl: 'https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey' },
+  { id: 'ark', label: '火山方舟 豆包 Seedream', kind: 'ark', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', model: 'doubao-seedream-4-0-260415', models: ['doubao-seedream-5-0-pro-260628', 'doubao-seedream-4-0-260415', 'doubao-seedream-5-5-261028', 'doubao-seedream-5-0-flash-260915'], keyUrl: 'https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey' },
   { id: 'dashscope', label: '阿里云百炼（通义万相 / Qwen-Image）', kind: 'dashscope', baseUrl: 'https://dashscope.aliyuncs.com/api/v1', model: 'wan2.5-t2i-preview', models: ['wan2.5-t2i-preview', 'wan2.2-t2i-plus', 'wan2.2-t2i-flash', 'qwen-image-plus', 'qwen-image'], keyUrl: 'https://bailian.console.aliyun.com/?apiKey=1' },
   { id: 'zhipu', label: '智谱 CogView（cogview-3-flash 免费）', kind: 'openai', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'cogview-4-250304', models: ['cogview-4-250304', 'cogview-3-flash'], keyUrl: 'https://open.bigmodel.cn/usercenter/apikeys' },
   { id: 'minimax', label: 'MiniMax 海螺 image-01', kind: 'minimax', baseUrl: 'https://api.minimaxi.com/v1', model: 'image-01', models: ['image-01'], keyUrl: 'https://platform.minimaxi.com/user-center/basic-information/interface-key' },
-  { id: 'openai', label: 'OpenAI（gpt-image-1 等）', kind: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-image-1', models: ['gpt-image-1', 'gpt-image-1-mini', 'dall-e-3'], keyUrl: 'https://platform.openai.com/api-keys' },
-  { id: 'google', label: 'Google Imagen（Gemini API）', kind: 'openai', noSize: true, baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'imagen-4.0-generate-001', models: ['imagen-4.0-generate-001', 'imagen-4.0-fast-generate-001', 'imagen-4.0-ultra-generate-001'], keyUrl: 'https://aistudio.google.com/apikey' },
+  { id: 'openai', label: 'OpenAI（GPT Image）', kind: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-image-2.6-flare', models: ['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst'], keyUrl: 'https://platform.openai.com/api-keys' },
+  { id: 'google', label: 'Google Gemini 生图（Gemini API）', kind: 'openai', noSize: true, baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-nano-banana-2.1', models: ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image', 'gemini-3-pro-image', 'gemini-2.5-flash-image'], keyUrl: 'https://aistudio.google.com/apikey' },
   // 1.5.96: OpenRouter's own Images API (POST /images) - the account that already makes the videos.
   { id: 'openrouter', label: 'OpenRouter（Seedream / Gemini / GPT Image / FLUX，需要海外网络）', kind: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'bytedance-seed/seedream-4.5', models: ['bytedance-seed/seedream-4.5', 'google/gemini-3.1-flash-image', 'openai/gpt-image-2', 'black-forest-labs/flux.2-max'], keyUrl: 'https://openrouter.ai/settings/keys' }, // 1.5.98: names from its own list of picture models (three of the 1.5.96 ones were not on it)
   { id: 'custom', label: '自定义（OpenAI 兼容）', kind: 'openai', baseUrl: '', model: '', models: [], keyUrl: '' },
 ];
 export const VIDEO_SERVICES = [
   { id: 'siliconflow', label: '硅基流动（通义万相 Wan2.2）', kind: 'siliconflow', baseUrl: 'https://api.siliconflow.cn/v1', model: 'Wan-AI/Wan2.2-T2V-A14B', imageModel: 'Wan-AI/Wan2.2-I2V-A14B', models: ['Wan-AI/Wan2.2-T2V-A14B', 'Wan-AI/Wan2.2-I2V-A14B'], keyUrl: 'https://cloud.siliconflow.cn/account/ak' },
-  { id: 'ark', label: '火山方舟 豆包 Seedance', kind: 'ark', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', model: 'doubao-seedance-1-0-pro-250528', models: ['doubao-seedance-1-5-pro-251215', 'doubao-seedance-1-0-pro-250528', 'doubao-seedance-1-0-pro-fast-251015', 'doubao-seedance-1-0-lite-t2v-250428', 'doubao-seedance-1-0-lite-i2v-250428'], keyUrl: 'https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey' },
+  { id: 'ark', label: '火山方舟 豆包 Seedance', kind: 'ark', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', model: 'doubao-seedance-2-0-mini-260615', models: ['doubao-seedance-2-5-260628', 'doubao-seedance-2-0-260128', 'doubao-seedance-2-0-fast-260128', 'doubao-seedance-2-0-mini-260615', 'doubao-seedance-2-5-flash-261115'], keyUrl: 'https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey' },
   { id: 'dashscope', label: '阿里云百炼（通义万相 Wan）', kind: 'dashscope', baseUrl: 'https://dashscope.aliyuncs.com/api/v1', model: 'wan2.5-t2v-preview', imageModel: 'wan2.5-i2v-preview', models: ['wan2.5-t2v-preview', 'wan2.2-t2v-plus', 'wan2.5-i2v-preview', 'wan2.2-i2v-flash', 'wan2.2-i2v-plus'], keyUrl: 'https://bailian.console.aliyun.com/?apiKey=1' },
-  { id: 'minimax', label: 'MiniMax 海螺 Hailuo', kind: 'minimax', baseUrl: 'https://api.minimaxi.com/v1', model: 'MiniMax-Hailuo-02', models: ['MiniMax-Hailuo-2.3', 'MiniMax-Hailuo-02', 'T2V-01-Director', 'I2V-01'], keyUrl: 'https://platform.minimaxi.com/user-center/basic-information/interface-key' },
+  { id: 'minimax', label: 'MiniMax 海螺 Hailuo', kind: 'minimax', baseUrl: 'https://api.minimaxi.com/v1', model: 'MiniMax-Hailuo-02', models: ['MiniMax-Hailuo-2.3', 'MiniMax-Hailuo-02', 'T2V-01-Director'], keyUrl: 'https://platform.minimaxi.com/user-center/basic-information/interface-key' },
   { id: 'zhipu', label: '智谱 CogVideoX（cogvideox-flash 免费）', kind: 'zhipu', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'cogvideox-3', models: ['cogvideox-3', 'cogvideox-flash'], keyUrl: 'https://open.bigmodel.cn/usercenter/apikeys' },
   // 1.5.80, the human: 「Grok 的视频模型没有呀」. Its address answers from outside mainland China only.
   { id: 'xai', label: 'xAI Grok Imagine（需要海外网络）', kind: 'xai', baseUrl: 'https://api.x.ai/v1', model: 'grok-imagine-video-1.5', models: ['grok-imagine-video-1.5', 'grok-imagine-video-1.5-lite', 'grok-imagine-video'], keyUrl: 'https://console.x.ai' },
@@ -124,6 +126,35 @@ export async function saveMedia(current, kind, patch = {}) {
   return next;
 }
 
+/**
+ * 1.5.100: names a service has shut down, each with the one that service names in its place (its own
+ * retirement page, read 2026-12-03). The settings page saves the model it shows, so a new default alone would
+ * leave every saved setting asking for a model that is gone. Only at the service's own address: a gateway
+ * set by hand may still serve the old name.
+ */
+const RETIRED_MODELS = {
+  ark: {
+    'doubao-seedream-4-0-250828': 'doubao-seedream-4-0-260415',
+    'doubao-seedream-4-5-251128': 'doubao-seedream-5-0-pro-260628',
+    'doubao-seedream-3-0-t2i-250415': 'doubao-seedream-5-0-pro-260628',
+    'doubao-seedance-1-0-pro-250528': 'doubao-seedance-2-0-mini-260615',
+    'doubao-seedance-1-0-pro-fast-251015': 'doubao-seedance-2-0-mini-260615',
+    'doubao-seedance-1-0-lite-t2v-250428': 'doubao-seedance-2-0-fast-260128',
+    'doubao-seedance-1-0-lite-i2v-250428': 'doubao-seedance-2-0-fast-260128',
+  },
+  openai: { 'gpt-image-1': 'gpt-image-2.6-flare', 'gpt-image-1-mini': 'gpt-image-2.6-flare', 'dall-e-3': 'gpt-image-2.6-flare' },
+  google: {
+    'imagen-4.0-generate-001': 'gemini-nano-banana-2.1',
+    'imagen-4.0-fast-generate-001': 'gemini-nano-banana-2.1',
+    'imagen-4.0-ultra-generate-001': 'gemini-nano-banana-2.1',
+  },
+};
+/** The model a saved setting asks for today. -> '' when none was saved */
+export function servedMediaModel(preset, baseUrl, model) {
+  const id = String(model || '').trim();
+  return (trimUrl(baseUrl) === trimUrl(preset?.baseUrl) && RETIRED_MODELS[preset?.id]?.[id]) || id;
+}
+
 /** The service a tool will use for 'image' | 'video', or null. */
 export function resolveMedia(media, kind, { voice } = {}) {
   const list = kind === 'image' ? IMAGE_SERVICES : VIDEO_SERVICES;
@@ -131,12 +162,13 @@ export function resolveMedia(media, kind, { voice } = {}) {
   const preset = list.find((s) => s.id === own.service) || list[0];
   if (own.apiKey) {
     const baseUrl = own.baseUrl || preset.baseUrl;
-    const model = own.model || preset.model;
+    const picked = servedMediaModel(preset, baseUrl, own.model);
+    const model = picked || preset.model;
     // "Custom" has no address or model of its own: nothing to call until both are filled in.
     if (!baseUrl || !model) return null;
     // A first-frame model is used for a picture only when the human kept the
     // service's default text model (a model they picked is used as it is).
-    const imageModel = own.model && own.model !== preset.model ? (/i2v|I2V/.test(own.model) ? own.model : undefined) : preset.imageModel;
+    const imageModel = picked && picked !== preset.model ? (/i2v|I2V/.test(picked) ? picked : undefined) : preset.imageModel;
     return { source: 'own', kind: preset.kind, service: preset.id, baseUrl, model, imageModel, noSize: preset.noSize, apiKey: own.apiKey };
   }
   // A SiliconFlow voice key works for SiliconFlow generation too.
@@ -251,6 +283,7 @@ export function aspectOf(sz) {
  *   gpt-image-*  1024x1024, 1536x1024, 1024x1536
  *   dall-e-3     1024x1024, 1792x1024, 1024x1792
  *   Seedream 4.5 at least 2560x1440 worth of pixels: scaled up, same shape
+ *   Seedream     the others (4.0, 5.x) at least 1280x720 worth, by Ark's own page (1.5.100)
  *   others       as asked
  */
 export function openAiSize(model, sz) {
@@ -258,8 +291,8 @@ export function openAiSize(model, sz) {
   const shape = w > h ? 'wide' : w < h ? 'tall' : 'square';
   if (/^gpt-image/i.test(model)) return { wide: '1536x1024', tall: '1024x1536', square: '1024x1024' }[shape];
   if (/^dall-e-3/i.test(model)) return { wide: '1792x1024', tall: '1024x1792', square: '1024x1024' }[shape];
-  if (/seedream-4-5/i.test(model)) {
-    const f = Math.sqrt((2560 * 1440) / (w * h));
+  if (/seedream/i.test(model)) {
+    const f = Math.sqrt((/seedream-4-5/i.test(model) ? 2560 * 1440 : 1280 * 720) / (w * h));
     if (f > 1) return `${Math.ceil((w * f) / 16) * 16}x${Math.ceil((h * f) / 16) * 16}`;
   }
   return sz;
@@ -330,7 +363,7 @@ export async function generateImages(service, { prompt, size = '1024x1024', coun
       items.push(...(out.data || []).map((d) => ({ url: d.url, b64: d.b64_json })));
     }
   } else {
-    // OpenAI shape (OpenAI, Ark Seedream, Zhipu CogView, Google Imagen). One
+    // OpenAI shape (OpenAI, Ark Seedream, Zhipu CogView, Google Gemini). One
     // call per image keeps old models happy.
     for (let i = 0; i < n; i += 1) {
       const body = { model: service.model, prompt: text.slice(0, 4000), n: 1 };

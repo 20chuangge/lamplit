@@ -161,8 +161,9 @@ export async function fix1597Checks({ check, readText, skip = (n, why) => consol
     check('ASK97-8 in a real turn at the level that asks nothing: the script that only reads runs unasked, the one that presses Delete stops on a card that says why (「在网页上用页面脚本点按钮或提交：删除每次都先问你」), and the confirm right after the yes is not a second card',
       res.status === 'success' && ran.length === 3 && cards.length === 1 && JSON.stringify(cards[0]).includes('在网页上用页面脚本点按钮或提交：删除每次都先问你'),
       J({ status: res.status, ran: ran.length, cards: cards.map((c) => c.reason || c.title) }));
-    check('ASK97-9 the three ways to press are all held: a click, a list of steps with a click in it, a page script',
-      (tools.match(/return webHardAsk\(kind, /g) || []).length === 3 && tools.includes("return webHardAsk(kind, '用页面脚本点按钮或提交');")
+    check('ASK97-9 the ways to press are all held: a click, a list of steps with a click in it, a page script - and (1.5.103) a key press that says yes to a box of the page',
+      (tools.match(/return webHardAsk\(kind, /g) || []).length === 4 && tools.includes("return webHardAsk(kind, '用页面脚本点按钮或提交');")
+      && tools.includes('return webHardAsk(kind, `答应网页的确认「${dialogWords(browserManager(ctx).lastDialog)}」`);')
       && tools.includes('const webHardCovered = (ctx, kind) => ctx?.webHardOk?.kind === kind && Date.now() - ctx.webHardOk.at < 120000;'));
 
     // --- 3. told to do something while it works ----------------------------------------------------------------

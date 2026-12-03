@@ -444,6 +444,13 @@ export function evalHardKind(expression) {
   if (!/\.click\s*\(|\.submit\s*\(|dispatchEvent\s*\(|\bfetch\s*\(|XMLHttpRequest|sendBeacon/.test(src)) return '';
   return (WEB_HARD.find(([, re]) => re.test(src)) || [''])[0];
 }
+/** 1.5.103: the page's own 「确定删除？」 box, when the bot goes on to answer it yes: the same two kinds, read from what the box asked. */
+export function dialogHardKind(dialog) {
+  if (!dialog || dialog.answered !== 'dismissed' || Date.now() - (dialog.at || 0) > 10 * 60 * 1000) return '';
+  const w = String(dialog.message || '').slice(0, 300);
+  return (WEB_HARD.find(([, re]) => re.test(w)) || [''])[0];
+}
+const dialogWords = (dialog) => String(dialog?.message || '').replace(/\s+/g, ' ').trim().slice(0, 40);
 const webHardAsk = (kind, what) => ({ risk: RISK.HIGH, alwaysAsk: true, webKind: kind, reason: `在网页上${what}：${WEB_HARD_LABEL[kind]}每次都先问你` });
 // The page's own 「确定删除？」 right after a yes is the same answer (two minutes, this turn).
 const webHardCovered = (ctx, kind) => ctx?.webHardOk?.kind === kind && Date.now() - ctx.webHardOk.at < 120000;
@@ -582,7 +589,8 @@ export function createRegistry(deps) {
           throw toolError('VAULT_WRONG_SITE', `「${secret.entry.name}」是给 ${hostOf(secret.entry.site)} 的，当前页面是 ${hostOf(here) || '未知'}，不填。`);
         }
       }
-      const result = await mgr.type({ ref: args.ref, selector: args.selector, text: secret.value, submit: Boolean(args.submit) });
+      // secret: the field is marked, and the page read back to the bot never shows what it holds (1.5.103).
+      const result = await mgr.type({ ref: args.ref, selector: args.selector, text: secret.value, submit: Boolean(args.submit), secret: true });
       // The result must not carry the value back: keep only what is safe.
       const scrub = (v) => (typeof v === 'string' ? v.split(secret.value).join('•••') : v);
       const safe = {};
@@ -1317,7 +1325,10 @@ export function createRegistry(deps) {
     risk: RISK.LOW,
     parameters: {
       type: 'object',
-      properties: { url: { type: 'string', description: 'Absolute http(s) URL.' } },
+      properties: {
+        url: { type: 'string', description: 'Absolute http(s) URL.' },
+        leave: { type: 'boolean', description: 'true only after browser_open answered LEAVE_ASKED and you do mean to leave the page it is on and lose what is not saved there.' },
+      },
       required: ['url'],
       additionalProperties: false,
     },
@@ -1336,10 +1347,41 @@ export function createRegistry(deps) {
     name: 'browser_snapshot',
     description:
       'Read the page the browser is on: visible text (script/style stripped, capped at 8000 chars) plus every interactive element with a stable ref. ' +
-      'Each element looks like {ref:"@e3", tag, role, name, visible}. browser_click, browser_type, browser_press, browser_upload and browser_steps return the page afterwards (page: this same content, fresh refs), so snapshot only for the first read of a page or after waiting; refs from an older page state fail with STALE_REF.',
+      'Each element looks like {ref:"@e3", tag, role, name, visible}. browser_click, browser_type, browser_press, browser_upload and browser_steps return the page afterwards (page: this same content, fresh refs), so snapshot only for the first read of a page or after waiting; refs from an older page state fail with STALE_REF. ' +
+      'An element also says how it stands now: checked (a checkbox, a radio button, a switch), value (what a field holds; for a drop-down list the chosen words, with options: all its choices), expanded, selected - no need to press it or take a picture to find out. What sits in a frame of the same site is in the list too. ' +
+      'To wait for something (an upload that says 上传完成, a result that is still loading), pass wait_for: the words to wait for (or wait_gone: words that must go away) and it reads the page when they are there, at most seconds (default 15, up to 30) - instead of snapshot after snapshot.',
     risk: RISK.LOW,
-    parameters: { type: 'object', properties: {}, additionalProperties: false },
-    run: async (_args, ctx) => withLoginWall(await browserManager(ctx).snapshot()),
+    parameters: {
+      type: 'object',
+      properties: {
+        wait_for: { type: 'string', description: 'Words the page will show when it is ready, e.g. "上传完成".' },
+        wait_gone: { type: 'string', description: 'Words that are on the page while it is busy, e.g. "上传中".' },
+        seconds: { type: 'integer', description: 'How long to wait at most (1-30, default 15).' },
+      },
+      additionalProperties: false,
+    },
+    // 1.5.103: waiting is one step, not a snapshot every few seconds until the words appear.
+    run: async (args, ctx) => {
+      const mgr = browserManager(ctx);
+      const want = String(args?.wait_for || '').trim();
+      const gone = String(args?.wait_gone || '').trim();
+      if (!want && !gone) return withLoginWall(await mgr.snapshot());
+      const limit = Math.min(Math.max(Number(args?.seconds) || 15, 1), 30) * 1000;
+      const started = Date.now();
+      const flat = (t) => String(t || '').replace(/\s+/g, ' ');
+      for (;;) {
+        const snap = await mgr.snapshot();
+        if (!snap?.ok) return snap;
+        const text = flat(snap.text);
+        const there = (!want || text.includes(flat(want))) && (!gone || !text.includes(flat(gone)));
+        const waited = Math.round((Date.now() - started) / 100) / 10;
+        if (there) return withLoginWall({ ...snap, waited: { done: true, seconds: waited } });
+        if (Date.now() - started >= limit) {
+          return withLoginWall({ ...snap, waited: { done: false, seconds: waited }, hint: `After ${waited} s the page still ${want && !text.includes(flat(want)) ? `does not show ${JSON.stringify(want)}` : `shows ${JSON.stringify(gone)}`}. This is the page as it is now: read it before waiting again - the words may be different from what you expected.` });
+        }
+        await new Promise((r) => setTimeout(r, 700));
+      }
+    },
   });
 
   add({
@@ -1347,6 +1389,8 @@ export function createRegistry(deps) {
     description:
       'Click an element by ref from the latest snapshot ("@e3") or by CSS selector. Uses real mouse events at the element centre, then waits for the page to settle. ' +
       'What the click opened (a menu, a dialog) is in the returned page, its rows marked new: true - click those by ref, never with a page script. changed: false means nothing happened: follow the hint. ' +
+      'Words the page shows that have no ref (a row of a wheel of hours, a line of a plain list) are pressed with selector "text=那几个字". ' +
+      'When the page asks in a box of its own (确定吗？ OK / Cancel), the box is answered Cancel and the result says what it asked (dialog): if you mean yes, repeat the click with dialog: "accept". A drop-down list of the browser itself is not clicked: choose in it with browser_type. ' +
       'MEDIUM risk because a click can submit a form or start a payment.',
     risk: RISK.MEDIUM,
     parameters: {
@@ -1356,6 +1400,8 @@ export function createRegistry(deps) {
         selector: { type: 'string', description: 'CSS selector, used when you have no ref.' },
         hover: { type: 'boolean', description: 'true = only rest the mouse on it, do not press: for a menu that opens on hover.' },
         anyway: { type: 'boolean', description: 'true only after a click answered COVERED and you do mean to press what lies on top of the element.' },
+        dialog: { type: 'string', enum: ['accept'], description: '"accept" only after this same click came back with a dialog the page asked (OK / Cancel, or a line of text) and you do mean yes.' },
+        dialog_text: { type: 'string', description: 'With dialog: "accept", when the page asked for a line of text: what to enter.' },
       },
       additionalProperties: false,
     },
@@ -1363,10 +1409,11 @@ export function createRegistry(deps) {
     async escalate(args, ctx) {
       let name = '';
       try { const t = await browserManager(ctx).resolveTarget(args || {}); name = t?.ok ? String(t.target?.name || '') : ''; } catch { /* no page yet: nothing to press */ }
-      const kind = webHardKind(name);
+      // 1.5.103: saying yes to the page's own 「确定删除？」 is that deletion.
+      const kind = webHardKind(name) || (args?.dialog === 'accept' ? dialogHardKind(browserManager(ctx).lastDialog) : '');
       if (!kind || webHardCovered(ctx, kind)) return null;
       if (ctx) ctx.webHardAsked = kind;
-      return webHardAsk(kind, `点「${name.trim().slice(0, 30)}」`);
+      return webHardAsk(kind, webHardKind(name) ? `点「${name.trim().slice(0, 30)}」` : `点「${name.trim().slice(0, 30)}」并答应网页的确认「${dialogWords(browserManager(ctx).lastDialog)}」`);
     },
     run: async (args, ctx) => {
       if (ctx?.webHardAsked) { ctx.webHardOk = { kind: ctx.webHardAsked, at: Date.now() }; delete ctx.webHardAsked; }
@@ -1379,6 +1426,7 @@ export function createRegistry(deps) {
     description:
       'Focus a field (ref from the snapshot, or a CSS selector), clear it, type the text, and optionally press Enter to submit. Returns the value the field actually holds, so you can check it took. ' +
       'Works in rich editors too (a post body, any contenteditable): several paragraphs go in as they are (each new line is an Enter); append: true writes at the end and keeps what is there - e.g. a topic "#秋招", then browser_press Enter to pick it from the list. ' +
+      'It also sets the fields that take no typing: a drop-down list of the browser itself (text = the words of the choice, as in its options), a date / time / date-and-time field (text like "2026-12-05", "20:00", "2026-12-05 20:00"), a slider (text = the number). ' +
       'Do not write scripts to type into a page: this does it. MEDIUM risk because typing into a form can change real state.',
     risk: RISK.MEDIUM,
     parameters: {
@@ -1407,11 +1455,22 @@ export function createRegistry(deps) {
       properties: {
         keys: { type: 'string', description: 'e.g. "Enter", "Ctrl+End", "ArrowDown ArrowDown Enter".' },
         times: { type: 'integer', description: 'How many times to press the whole sequence (1-20, default 1).' },
+        dialog: { type: 'string', enum: ['accept'], description: '"accept" only after this same press came back with a dialog the page asked and you do mean yes.' },
       },
       required: ['keys'],
       additionalProperties: false,
     },
-    run: async (args, ctx) => withPage(browserManager(ctx), await browserManager(ctx).press(args)),
+    // 1.5.103: Enter on a button whose box asks 「确定删除？」 - saying yes to it is that deletion.
+    async escalate(args, ctx) {
+      const kind = args?.dialog === 'accept' ? dialogHardKind(browserManager(ctx).lastDialog) : '';
+      if (!kind || webHardCovered(ctx, kind)) return null;
+      if (ctx) ctx.webHardAsked = kind;
+      return webHardAsk(kind, `答应网页的确认「${dialogWords(browserManager(ctx).lastDialog)}」`);
+    },
+    run: async (args, ctx) => {
+      if (ctx?.webHardAsked) { ctx.webHardOk = { kind: ctx.webHardAsked, at: Date.now() }; delete ctx.webHardAsked; }
+      return withPage(browserManager(ctx), await browserManager(ctx).press(args));
+    },
   });
 
   add({
@@ -1433,7 +1492,7 @@ export function createRegistry(deps) {
             properties: {
               do: { type: 'string', enum: ['click', 'type', 'press'] },
               ref: { type: 'string' }, selector: { type: 'string' }, text: { type: 'string' }, append: { type: 'boolean' }, submit: { type: 'boolean' },
-              keys: { type: 'string' }, times: { type: 'integer' },
+              keys: { type: 'string' }, times: { type: 'integer' }, dialog: { type: 'string', enum: ['accept'] }, dialog_text: { type: 'string' },
             },
             required: ['do'],
           },
@@ -1446,12 +1505,13 @@ export function createRegistry(deps) {
     async escalate(args, ctx) {
       const hit = {};
       for (const s of (Array.isArray(args?.steps) ? args.steps : []).slice(0, BROWSER_STEPS_MAX)) {
-        if (String(s?.do || '') !== 'click') continue;
+        const what = String(s?.do || '');
+        if (what !== 'click' && !(what === 'press' && s?.dialog === 'accept')) continue;
         let name = '';
-        try { const t = await browserManager(ctx).resolveTarget(s); name = t?.ok ? String(t.target?.name || '') : ''; } catch { /* not on the page yet */ }
-        const kind = webHardKind(name);
+        if (what === 'click') { try { const t = await browserManager(ctx).resolveTarget(s); name = t?.ok ? String(t.target?.name || '') : ''; } catch { /* not on the page yet */ } }
+        const kind = webHardKind(name) || (s?.dialog === 'accept' ? dialogHardKind(browserManager(ctx).lastDialog) : '');
         if (!kind || webHardCovered(ctx, kind)) continue;
-        if (!hit[kind]) hit[kind] = name;
+        if (!hit[kind]) hit[kind] = name || dialogWords(browserManager(ctx).lastDialog);
       }
       const kind = hit.pay ? 'pay' : hit.delete ? 'delete' : '';
       if (!kind) return null;
@@ -1471,7 +1531,9 @@ export function createRegistry(deps) {
         const r = kind === 'click' ? await mgr.click(rest) : kind === 'type' ? await mgr.type(rest) : kind === 'press' ? await mgr.press(rest)
           : { ok: false, error: { code: 'BAD_ARGS', message: `"${kind}" cannot be a step: click, type or press` } };
         if (!r || r.ok === false || r.error) { stoppedAt = { step: i + 1, do: kind, error: r?.error || { message: 'failed' } }; break; }
-        done.push({ step: i + 1, do: kind, ...(r.clicked ? { clicked: r.clicked } : {}), ...(r.typed ? { typed: r.typed, value: r.value } : {}), ...(r.pressed ? { pressed: r.pressed } : {}), ...(r.url ? { url: r.url } : {}) });
+        done.push({ step: i + 1, do: kind, ...(r.clicked ? { clicked: r.clicked } : {}), ...(r.typed ? { typed: r.typed, value: r.value } : {}), ...(r.pressed ? { pressed: r.pressed } : {}), ...(r.url ? { url: r.url } : {}), ...(r.dialog ? { dialog: r.dialog, hint: r.hint } : {}), ...(r.openedTab ? { openedTab: r.openedTab, hint: r.hint } : {}) });
+        // 1.5.103: the page asked something and was told No: what comes after was planned for a yes.
+        if (r.dialog && r.dialog.answered === 'dismissed') { stoppedAt = { step: i + 1, do: kind, error: { code: 'PAGE_ASKED', message: r.hint } }; break; }
       }
       return withPage(mgr, { ok: !stoppedAt || done.length > 0, done: done.length, of: steps.length, steps: done, ...(stoppedAt ? { stoppedAt } : {}), ...(done.length ? { url: done[done.length - 1].url } : {}) });
     },
@@ -1516,6 +1578,7 @@ export function createRegistry(deps) {
       'Put files from the workspace into a file box (input type=file) on the current page - pictures for a post, an attachment for a form. ' +
       'Use this instead of scripting the browser. paths are workspace paths. ' +
       'Hidden file boxes (display:none, inside an open dialog, in shadow DOM or a same-site frame) are set directly - do not click 上传 or try to open a file picker first, and never click by screen coordinates for this. ' +
+      'When the page has no file box (it makes one only when its upload button is pressed, or it takes files dropped on an area), pass ref: that button or area from the page elements - it is pressed for you with the file window caught, or the files are dropped on it. ' +
       'Without index it picks the box whose accept takes your files (one in an open dialog first); when several fit or none does, it changes nothing and lists every file box (index, accept, hidden, in a dialog, nearby words) so you can pass index. ' +
       'Take a browser_screenshot after it to check the files appeared. MEDIUM risk: it hands files to a website.',
     risk: RISK.MEDIUM,
@@ -1524,7 +1587,8 @@ export function createRegistry(deps) {
       properties: {
         paths: { type: 'array', items: { type: 'string' }, description: 'Workspace paths of the files, in order (up to 20).' },
         again: { type: 'boolean', description: 'true only to upload a file once more to a site where this same work already uploaded and published it (the call without it says so, ALREADY_SENT).' },
-        selector: { type: 'string', description: 'CSS selector of the file box, when the page has more than one (optional: the boxes are listed for you).' },
+        ref: { type: 'string', description: 'Ref of the upload button or the drop area (or of a file box), from the page elements - when the page has no file box of its own to set.' },
+        selector: { type: 'string', description: 'CSS selector of the file box, when the page has more than one (optional: the boxes are listed for you) - or of the upload button / drop area.' },
         index: { type: 'integer', description: 'Which file box (0 = first) among those matching, as a list from browser_upload numbers them.' },
       },
       required: ['paths'],
@@ -1542,6 +1606,26 @@ export function createRegistry(deps) {
       }
       return withPage(browserManager(ctx), await browserManager(ctx).upload(args, abs));
     },
+  });
+
+  add({
+    name: 'browser_scroll',
+    description:
+      'Turn the mouse wheel over a place on the page: a list inside the page that loads more as it moves (drafts, comments, a feed), a long dialog, a wheel of hours or minutes. ' +
+      'ref or selector: something inside what should move (without it: the page itself). to: "down" / "up" (most of one screen of it, times over), "bottom" / "top" (until it stops; a list that loads more is followed to its end, a few rounds). ' +
+      'Returns how far it moved and the page afterwards - new rows are marked new: true. LOW risk: it only moves what is shown.',
+    risk: RISK.LOW,
+    parameters: {
+      type: 'object',
+      properties: {
+        ref: { type: 'string', description: 'Ref of something inside the list or area to scroll.' },
+        selector: { type: 'string', description: 'CSS selector, when you have no ref.' },
+        to: { type: 'string', enum: ['down', 'up', 'bottom', 'top'], description: 'Default down.' },
+        times: { type: 'integer', description: 'For down / up: how many screens (1-20, default 1).' },
+      },
+      additionalProperties: false,
+    },
+    run: async (args, ctx) => withPage(browserManager(ctx), await browserManager(ctx).scroll(args)),
   });
 
   add({

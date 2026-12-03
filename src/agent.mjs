@@ -71,9 +71,9 @@ const PHONE_DRAFT_MS = 3 * 60 * 60 * 1000;
 /** Turns nobody asked for just now: a routine, a check that came back, a rule, a nudge. */
 const ALONE_SOURCES = new Set(['routine', 'check', 'rule', 'nudge', 'system']);
 
-const SCREEN_TOOLS = new Set(['browser_snapshot', 'browser_screenshot', 'image_view', 'browser_click', 'browser_type', 'browser_press', 'browser_upload', 'browser_steps']);
+const SCREEN_TOOLS = new Set(['browser_snapshot', 'browser_screenshot', 'image_view', 'browser_click', 'browser_type', 'browser_press', 'browser_upload', 'browser_steps', 'browser_scroll']);
 /** Page reads whose refs the next action needs: the latest of these stays whole. */
-const REF_TOOLS = new Set(['browser_snapshot', 'browser_click', 'browser_type', 'browser_press', 'browser_upload', 'browser_steps']);
+const REF_TOOLS = new Set(['browser_snapshot', 'browser_click', 'browser_type', 'browser_press', 'browser_upload', 'browser_steps', 'browser_scroll']);
 /**
  * A long turn piles up tool output: only the latest results stay whole.
  *
@@ -210,6 +210,7 @@ const TAKEOVER_RULES = [
   '- Only request_takeover puts the 接管屏幕 button in the chat: always call it, never just write "点下面的「接管屏幕」" yourself.',
   '- Never ask for passwords, verification codes or card numbers in chat, and never type a password with browser_type.',
   '- Few steps (1.5.68): a click, a key, typing, an upload and every phone step return the page or screen afterwards - go on from that, never snapshot or look again right after. When you already know the next few actions on a page or screen, do them in ONE call (browser_steps; phone action "steps"). When opening a site or an app returns lastTime (the steps that got the job done there before), follow them instead of exploring; trust the page where it differs.',
+  '- Controls on a page (1.5.103), each with the tool made for it - not a page script, not a picture to find out: the page you are given says how a control stands (checked, value, the options of a list). A drop-down list of the browser itself, a date or time field, a slider: browser_type with the words of the choice or the value. A list inside the page that loads more, a wheel of hours: browser_scroll. An upload button or a drop area on a page with no file box: browser_upload with its ref. Waiting for an upload or a result: browser_snapshot with wait_for. When the page asks in a box of its own (确定吗？), the box was answered Cancel and the result says what it asked: if that is what the human wants, repeat the call with dialog: "accept".',
   '- Never expose the desktop to the network (VNC/x11vnc/websockify on 0.0.0.0, port forwarding, remote-desktop software, VNC passwords). The app already gives the human secure access.',
   '- Purchases: you may research, compare and put things in the cart; the human confirms and pays during a takeover.',
   '- Approvals: describe them only from what actually happened (a tool result, an approval card). Never say a step was approved or that you asked when that did not happen.',

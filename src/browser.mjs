@@ -802,6 +802,8 @@ const SNAPSHOT_EXPRESSION = `(() => {
   const MAX_TEXT = 8000;
   const MAX_ELEMENTS = 200;
 
+  // 1.5.103: an element of a frame is asked about in its own window.
+  const getComputedStyle = (el) => ((el.ownerDocument && el.ownerDocument.defaultView) || window).getComputedStyle(el);
   const visible = (el) => {
     const style = getComputedStyle(el);
     if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
@@ -831,6 +833,37 @@ const SNAPSHOT_EXPRESSION = `(() => {
     return el.tagName.toLowerCase();
   };
 
+  // 1.5.103: what a control holds right now. A page said 「同步到主页」 and a checkbox - not whether it was ticked;
+  // a drop-down list gave its choices in one run of words and not which was chosen; a date field showed nothing.
+  // The bot pressed to find out, or took a picture of the page and looked. Never read: a password, a code, a card
+  // number, and anything the vault filled in.
+  const SECRETISH = /pass|pwd|secret|token|otp|cvv|cvc|card|ssn|pin\\b|密码|口令|验证码|校验码|卡号|身份证|证件/i;
+  const stateOf = (el) => {
+    const out = {};
+    const tag = el.tagName;
+    const type = String((tag === 'INPUT' && el.type) || '').toLowerCase();
+    if (tag === 'SELECT') {
+      const opts = [...el.options];
+      out.value = opts.filter((o) => o.selected).map((o) => clean(o.text)).join(', ');
+      out.options = opts.slice(0, 20).map((o) => clean(o.text));
+      if (opts.length > 20) out.moreOptions = opts.length - 20;
+    } else if (tag === 'INPUT' && (type === 'checkbox' || type === 'radio')) {
+      out.checked = Boolean(el.checked);
+    } else if ((tag === 'INPUT' && !/^(password|file|hidden|button|submit|reset|image)$/.test(type)) || tag === 'TEXTAREA') {
+      const about = [el.name, el.id, el.getAttribute('autocomplete'), el.getAttribute('placeholder'), el.getAttribute('aria-label')].join(' ');
+      const kept = (window.__assistSecret && window.__assistSecret.has(el)) || SECRETISH.test(about) || /^(cc-|one-time|current-password|new-password)/.test(String(el.getAttribute('autocomplete') || ''));
+      const v = String(el.value || '');
+      if (v && !kept) out.value = v.length > 80 ? v.slice(0, 80) + '…' : v;
+      if (tag === 'INPUT' && type === 'range') { out.min = el.min || '0'; out.max = el.max || '100'; }
+    }
+    const ac = el.getAttribute('aria-checked');
+    if (ac === 'true' || ac === 'false') out.checked = ac === 'true';
+    const ae = el.getAttribute('aria-expanded');
+    if (ae === 'true' || ae === 'false') out.expanded = ae === 'true';
+    if (el.getAttribute('aria-selected') === 'true') out.selected = true;
+    return out;
+  };
+
   const SELECTOR = 'a[href],button,input,textarea,select,summary,[role="button"],[role="link"],[role="checkbox"],[role="tab"],[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"],[role="option"],[role="switch"],[role="radio"],[contenteditable=""],[contenteditable="true"],[onclick]';
 
   if (!window.__assistRefs) window.__assistRefs = [];
@@ -844,9 +877,16 @@ const SNAPSHOT_EXPRESSION = `(() => {
   // 1.5.98: and what sits inside a component's own tree (an open shadow root): a page built from such
   // components showed the bot almost nothing to press, and it wrote a page script for every step (12-03, a
   // video site's studio: three minutes of scripts that walked those trees by hand).
+  // 1.5.103: and what sits in a frame of the same site (an editor, a form, a payment-free dialog built as its own
+  // page): none of it was offered, and words typed at the frame went in twice.
   const roots = [document];
+  const frameDoc = (f) => { try { return f.contentDocument || null; } catch (e) { return null; } };
   for (let i = 0; i < roots.length && roots.length < 400; i += 1) {
-    for (const host of roots[i].querySelectorAll('*')) if (host.shadowRoot && roots.length < 400) roots.push(host.shadowRoot);
+    for (const host of roots[i].querySelectorAll('*')) {
+      if (roots.length >= 400) break;
+      if (host.shadowRoot) roots.push(host.shadowRoot);
+      else if (/^I?FRAME$/.test(host.tagName) && frameDoc(host) && frameDoc(host).body) roots.push(frameDoc(host));
+    }
   }
   const upOf = (el) => el.parentElement || (el.getRootNode && el.getRootNode().host) || null;
   const pool = [];
@@ -854,7 +894,7 @@ const SNAPSHOT_EXPRESSION = `(() => {
   for (const root of roots) {
     const marked = new Set(root.querySelectorAll(SELECTOR));
     const here = [...marked];
-    const scope = root === document ? document.body : root;
+    const scope = root.nodeType === 9 ? root.body : root;
     for (const el of (scope ? scope.querySelectorAll('div,span,li,td,p,img,svg,i') : [])) {
       if (scanned++ > 6000 || pool.length + here.length > 1500) break;
       if (marked.has(el)) continue;
@@ -889,6 +929,7 @@ const SNAPSHOT_EXPRESSION = `(() => {
       visible: true,
       disabled: Boolean(el.disabled),
       type: el.getAttribute('type') || null,
+      ...stateOf(el),
       ...(fresh ? { new: true } : {}),
     });
   }
@@ -914,6 +955,7 @@ const SNAPSHOT_EXPRESSION = `(() => {
       if (child.nodeType === 3) { chunks.push(child.nodeValue); continue; }
       if (child.nodeType !== 1) continue;
       const tag = child.tagName;
+      if (tag === 'IFRAME' && frameDoc(child) && frameDoc(child).body) { chunks.push('\\n'); walk(frameDoc(child).body); chunks.push('\\n'); continue; }
       if (SKIP.has(tag)) continue;
       const isBlock = BLOCK.has(tag);
       if (isBlock) chunks.push('\\n');
@@ -940,6 +982,100 @@ const SNAPSHOT_EXPRESSION = `(() => {
   };
 })()`;
 
+// 1.5.103: what has the focus, through a component's own tree and a frame of the same site. Asked of the top
+// document alone it was the frame itself: an editor in a frame was typed into twice and read back as empty.
+const ACTIVE = `(() => { let el = document.activeElement; for (let i = 0; el && i < 12; i += 1) { if (el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement; else if (/^I?FRAME$/.test(el.tagName)) { let d = null; try { d = el.contentDocument; } catch (e) { d = null; } if (!d || !d.activeElement) break; el = d.activeElement; } else break; } return el; })()`;
+
+/**
+ * 1.5.103: what a date, time, month or number field of the browser itself takes, from the ways people write it
+ * (2026-12-05, 2026/12/5, 2026年12月5日; 20:00, 8:30 pm, 晚上8点半; "2026-12-05 20:00"). null: not understood.
+ * Typed as text nothing went into such a field, and the answer said ok.
+ */
+export function fieldValueFor(type, text) {
+  const s = String(text ?? '').trim().replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/：/g, ':');
+  const p2 = (n) => String(n).padStart(2, '0');
+  const date = (t) => {
+    const m = /(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*日?/.exec(t);
+    if (!m || Number(m[2]) < 1 || Number(m[2]) > 12 || Number(m[3]) < 1 || Number(m[3]) > 31) return null;
+    // a day that month does not have (the 30th of February) is not a date
+    if (new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDate() !== Number(m[3])) return null;
+    return { value: `${m[1]}-${p2(Number(m[2]))}-${p2(Number(m[3]))}`, rest: t.slice(m.index + m[0].length) };
+  };
+  const time = (t) => {
+    let h; let mi; let sec = null; let half = '';
+    let m = /(\d{1,2})\s*:\s*(\d{2})(?:\s*:\s*(\d{2}))?\s*([ap]\.?m\.?)?/i.exec(t);
+    if (m) { h = Number(m[1]); mi = Number(m[2]); sec = m[3] ?? null; half = (m[4] || '').toLowerCase().replace(/\./g, ''); if (!half) half = /下午|晚上/.test(t) ? 'pm' : ''; }
+    else if ((m = /(上午|下午|晚上|中午|凌晨|早上)?\s*(\d{1,2})\s*[点时](?:\s*(\d{1,2})\s*分?|\s*(半))?/.exec(t))) {
+      h = Number(m[2]); mi = m[4] ? 30 : Number(m[3] || 0);
+      half = /下午|晚上/.test(m[1] || '') ? 'pm' : /中午/.test(m[1] || '') && h < 11 ? 'pm' : '';
+    } else if ((m = /(\d{1,2})\s*([ap])\.?m\.?/i.exec(t))) { h = Number(m[1]); mi = 0; half = `${m[2].toLowerCase()}m`; }
+    else return null;
+    if (half === 'pm' && h < 12) h += 12;
+    if (half === 'am' && h === 12) h = 0;
+    if (h > 23 || mi > 59 || (sec !== null && Number(sec) > 59)) return null;
+    return `${p2(h)}:${p2(mi)}${sec !== null ? `:${p2(Number(sec))}` : ''}`;
+  };
+  if (type === 'date') return date(s)?.value || null;
+  if (type === 'time') return time(date(s)?.rest ?? s);
+  if (type === 'datetime-local') { const d = date(s); const t = d ? time(d.rest) : null; return d && t ? `${d.value}T${t}` : null; }
+  if (type === 'month') { const m = /(\d{4})\s*[-/.年]\s*(\d{1,2})/.exec(s); return m && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? `${m[1]}-${p2(Number(m[2]))}` : null; }
+  if (type === 'week') return /^\d{4}-W\d{2}$/i.test(s) ? s.toUpperCase() : null;
+  if (type === 'range' || type === 'number') { const m = /-?\d+(?:\.\d+)?/.exec(s); return m ? m[0] : null; }
+  if (type === 'color') return /^#[0-9a-f]{6}$/i.test(s) ? s.toLowerCase() : null;
+  return null;
+}
+const SET_TYPES = new Set(['date', 'time', 'datetime-local', 'month', 'week', 'range', 'color']);
+const SET_FORMAT = { date: '2026-12-05', time: '20:00', 'datetime-local': '2026-12-05 20:00', month: '2026-12', week: '2026-W49', range: 'a number', color: '#rrggbb' };
+
+/** Page side: put a value into the field resolveExpression() last found, the way the page's own code hears it. */
+function setValueExpression(value, kind = '') {
+  return `(() => {
+  const el = window.__assistTarget;
+  if (!el || !el.isConnected) return { ok: false, code: 'STALE_REF', message: 'the field left the page; run browser_snapshot again' };
+  if (el.disabled || el.readOnly) return { ok: false, code: 'FIELD_LOCKED', message: 'the field is disabled or read-only' };
+  const W = el.ownerDocument.defaultView || window;
+  const set = Object.getOwnPropertyDescriptor(W.HTMLInputElement.prototype, 'value').set;
+  const want = ${JSON.stringify(String(value))};
+  const kind = ${JSON.stringify(String(kind))};
+  const old = el.value;
+  el.focus();
+  set.call(el, want);
+  const now = el.value;
+  // A slider told 250 of 100 holds 100, a date that does not exist holds nothing: that is not what was asked.
+  // The field is put back as it was and the page hears nothing.
+  const took = kind === 'range' ? Number(now) === Number(want) : now === want || (kind === 'time' && now.slice(0, 5) === want.slice(0, 5));
+  if (!took) { set.call(el, old); return { ok: true, took: false, value: old, min: el.min || '', max: el.max || '', step: el.step || '' }; }
+  el.dispatchEvent(new W.Event('input', { bubbles: true }));
+  el.dispatchEvent(new W.Event('change', { bubbles: true }));
+  return { ok: true, took: true, value: el.value, min: el.min || '', max: el.max || '', step: el.step || '' };
+})()`;
+}
+
+/** Page side: choose in a drop-down list of the browser itself (a select) by the words of the choice. */
+function chooseExpression(want) {
+  return `(() => {
+  const el = window.__assistTarget;
+  if (!el || !el.isConnected) return { ok: false, code: 'STALE_REF', message: 'the list left the page; run browser_snapshot again' };
+  if (el.disabled) return { ok: false, code: 'FIELD_LOCKED', message: 'the list is disabled' };
+  const W = el.ownerDocument.defaultView || window;
+  const words = (o) => String(o.text || '').replace(/\\s+/g, ' ').trim();
+  const want = ${JSON.stringify(String(want))}.replace(/\\s+/g, ' ').trim().toLowerCase();
+  const opts = [...el.options];
+  let hit = opts.filter((o) => words(o).toLowerCase() === want);
+  if (!hit.length) hit = opts.filter((o) => String(o.value).toLowerCase() === want);
+  if (!hit.length) hit = opts.filter((o) => words(o).toLowerCase().includes(want));
+  const all = opts.slice(0, 40).map(words);
+  if (!hit.length) return { ok: false, code: 'NO_SUCH_CHOICE', options: all };
+  if (hit.length > 1) return { ok: false, code: 'WHICH_CHOICE', options: hit.slice(0, 40).map(words) };
+  if (hit[0].disabled) return { ok: false, code: 'FIELD_LOCKED', message: 'that choice is disabled', options: all };
+  el.focus();
+  hit[0].selected = true;
+  el.dispatchEvent(new W.Event('input', { bubbles: true }));
+  el.dispatchEvent(new W.Event('change', { bubbles: true }));
+  return { ok: true, value: words(hit[0]), options: all };
+})()`;
+}
+
 /** Build the page-side resolver for one {ref|selector} target. */
 function resolveExpression({ ref, selector }) {
   const refJson = JSON.stringify(ref ?? null);
@@ -964,13 +1100,39 @@ function resolveExpression({ ref, selector }) {
     const shown = (x) => { if (!x.isConnected) return false; const r = x.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
     const offered = (window.__assistRefs || []).filter(shown);
     el = words ? (offered.filter((x) => nameOf(x) === words).pop() || offered.filter((x) => nameOf(x).includes(words) && nameOf(x).length < words.length + 30).pop() || null) : null;
-    if (!el) return { ok: false, code: 'ELEMENT_NOT_FOUND', message: 'nothing on the page is named ' + JSON.stringify(m ? m[2] : SEL) + '. Selectors here are plain CSS; to press something by its words, use its ref from the page elements (the one whose name is those words) - run browser_snapshot if you have none.' };
+    // 1.5.103: words the page shows but marks as nothing to press - a row of a wheel of hours, a line of a plain
+    // list. The innermost thing shown whose text is exactly those words stands for them.
+    if (!el && words) {
+      const docs = [document];
+      for (let i = 0; i < docs.length && docs.length < 60; i += 1) {
+        for (const n of docs[i].querySelectorAll('*')) {
+          if (n.shadowRoot) docs.push(n.shadowRoot);
+          else if (/^I?FRAME$/.test(n.tagName)) { try { if (n.contentDocument) docs.push(n.contentDocument); } catch (e) { /* another site's frame */ } }
+        }
+      }
+      let scanned = 0;
+      for (const d of docs) {
+        if (el) break;
+        for (const n of d.querySelectorAll('div,span,li,td,p,a,button,label,option,dd,dt,b,i,em,strong')) {
+          if (scanned++ > 8000) break;
+          if (String(n.textContent || '').length > words.length + 40 || !shown(n)) continue;
+          if (String(n.innerText || n.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase() !== words) continue;
+          if ([...n.children].some((c) => String(c.innerText || c.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase() === words)) continue;
+          el = n;
+          break;
+        }
+      }
+    }
+    if (!el) return { ok: false, code: 'ELEMENT_NOT_FOUND', message: 'nothing on the page shows the words ' + JSON.stringify(m ? m[2] : SEL) + '. Selectors here are plain CSS; to press something by its words, use its ref from the page elements (the one whose name is those words), or text= with the exact words the page shows - run browser_snapshot if you have none.' };
   } else if (SEL) {
     try { el = document.querySelector(SEL); } catch (e) { return { ok: false, code: 'BAD_SELECTOR', message: e.message + ' Selectors here are plain CSS; to press something by its words, use its ref from the page elements.' }; }
-    if (!el) { // 1.5.98: inside a component's own tree
+    if (!el) { // 1.5.98: inside a component's own tree; 1.5.103: and inside a frame of the same site
       const roots = [document];
       for (let i = 0; i < roots.length && roots.length < 400 && !el; i += 1) {
-        for (const host of roots[i].querySelectorAll('*')) if (host.shadowRoot) { roots.push(host.shadowRoot); el = el || host.shadowRoot.querySelector(SEL); }
+        for (const host of roots[i].querySelectorAll('*')) {
+          if (host.shadowRoot) { roots.push(host.shadowRoot); el = el || host.shadowRoot.querySelector(SEL); }
+          else if (/^I?FRAME$/.test(host.tagName)) { let d = null; try { d = host.contentDocument; } catch (e) { /* another site's frame */ } if (d) { roots.push(d); el = el || d.querySelector(SEL); } }
+        }
       }
     }
     if (!el) return { ok: false, code: 'ELEMENT_NOT_FOUND', message: 'nothing matches selector ' + SEL };
@@ -978,15 +1140,25 @@ function resolveExpression({ ref, selector }) {
     return { ok: false, code: 'BAD_ARGS', message: 'pass ref or selector' };
   }
   el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-  const r = el.getBoundingClientRect();
-  if (r.width === 0 && r.height === 0) return { ok: false, code: 'ELEMENT_NOT_VISIBLE', message: 'the element has no layout box (hidden or zero-sized)' };
+  const own = el.getBoundingClientRect();
+  if (own.width === 0 && own.height === 0) return { ok: false, code: 'ELEMENT_NOT_VISIBLE', message: 'the element has no layout box (hidden or zero-sized)' };
+  // 1.5.103: inside a frame its box is counted from the frame's corner - the mouse works in the window's.
+  let fx = 0;
+  let fy = 0;
+  for (let w = el.ownerDocument.defaultView, i = 0; w && w !== window && w.frameElement && i < 8; w = w.parent, i += 1) {
+    const fr = w.frameElement.getBoundingClientRect();
+    fx += fr.left + w.frameElement.clientLeft;
+    fy += fr.top + w.frameElement.clientTop;
+  }
+  const r = { left: own.left + fx, top: own.top + fy, width: own.width, height: own.height };
+  window.__assistTarget = el;
   const name = (el.getAttribute('aria-label') || el.innerText || el.value || el.getAttribute('placeholder') || el.name || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
   // 1.5.101: what the page shows at the point the mouse would press. 12-03: a list of tag suggestions was still open
   // over a form; the click meant for 「Edit cover」 below it pressed a suggestion, the last tag of a finished
   // description changed, and the whole text was typed again - twice that evening. Parts of one control (a drawn
   // switch over its input, a label over its field) are not "something else": both sit within three steps of what
   // holds them both. Another point of the element that is free is pressed instead; none free: said, not pressed.
-  const up = (n) => (n ? (n.parentNode && n.parentNode.nodeType === 11 ? n.parentNode.host : n.parentNode) : null);
+  const up = (n) => (!n ? null : n.nodeType === 9 ? ((n.defaultView && n.defaultView !== window && n.defaultView.frameElement) || null) : (n.parentNode && n.parentNode.nodeType === 11 ? n.parentNode.host : n.parentNode));
   const chain = new Map();
   for (let n = el, i = 0; n; n = up(n), i += 1) chain.set(n, i);
   const topAt = (x, y) => {
@@ -1022,6 +1194,7 @@ function resolveExpression({ ref, selector }) {
   }
   return { ok: true, x: Math.round(px), y: Math.round(py), w: Math.round(r.width), h: Math.round(r.height),
            tag: el.tagName.toLowerCase(), name, editable: !el.disabled && !el.readOnly,
+           inputType: el.tagName === 'INPUT' ? String(el.type || 'text').toLowerCase() : '',
            isContentEditable: Boolean(el.isContentEditable), ...(covered ? { covered } : {}) };
 })()`;
 }
@@ -1361,6 +1534,11 @@ class BrowserManager {
     await page.send('Runtime.enable');
     await page.send('Network.enable', { maxTotalBufferSize: 20000000 });
 
+    // 1.5.103: the page's own boxes - alert, confirm, prompt, 「leave this page?」. Nothing answered them: the page
+    // stood still behind the box, the call that raised it never came back and every call after it ran into its
+    // time limit (a minute and more of a turn, each time). They are answered at once: see answerDialog().
+    page.on('Page.javascriptDialogOpening', (e) => { this.answerDialog(page, e); });
+
     // Network bookkeeping feeds waitForIdle().
     page.on('Network.requestWillBeSent', () => {
       this.inFlight += 1;
@@ -1375,6 +1553,51 @@ class BrowserManager {
       this.lastActivity = Date.now();
     });
     return page;
+  }
+
+  /**
+   * 1.5.103: a box the page itself puts up. A message (alert) has one button and is closed. A question (confirm,
+   * prompt, 「leave this page? changes may not be saved」) is answered No unless the call that raised it said yes
+   * (dialog: "accept", leave: true): the page asks because the step cannot be taken back, so the bot is told what
+   * was asked and decides - it does not find out afterwards that it agreed. What was shown rides on the result.
+   */
+  answerDialog(page, e) {
+    const type = String(e?.type || 'alert');
+    const plan = this.dialogPlan || {};
+    const message = String(e?.message || '').slice(0, 300);
+    // Yes is the answer to a question that was shown: the same one, answered No a moment ago. A yes sent along
+    // "in case the page asks" would agree to something nobody has read - and whoever is asked first about a
+    // deletion (see the tools) would be asked about a box that turned out to say something else.
+    const last = this.lastDialog;
+    const shown = Boolean(last && last.answered === 'dismissed' && last.type === type && last.message === message && Date.now() - last.at < 10 * 60 * 1000);
+    const accept = type === 'alert' ? true : type === 'beforeunload' ? (plan.leave === true || (plan.accept === true && shown)) : (plan.accept === true && shown);
+    const text = type === 'prompt' && accept ? String(plan.text ?? e?.defaultPrompt ?? '') : '';
+    const seen = { type, message, answered: type === 'alert' ? 'closed' : accept ? 'accepted' : 'dismissed', ...(type === 'prompt' && accept ? { text } : {}), ...(plan.accept === true && !accept && type !== 'alert' ? { unseen: true } : {}) };
+    this.dialogsSeen = [...(this.dialogsSeen || []), seen].slice(-6);
+    this.lastDialog = { ...seen, at: Date.now() };
+    page.send('Page.handleJavaScriptDialog', { accept, ...(type === 'prompt' && accept ? { promptText: text } : {}) }, { timeoutMs: 5000 }).catch(() => {});
+  }
+
+  /** Before an action: how a question of the page is to be answered during it. */
+  planDialogs(args, { leave = false } = {}) {
+    this.dialogPlan = { accept: args?.dialog === 'accept', ...(args?.dialog_text !== undefined ? { text: String(args.dialog_text) } : {}), leave: leave || args?.leave === true };
+    this.dialogsSeen = [];
+  }
+
+  /** After it: what the page showed, for the result. {} when nothing was shown. */
+  dialogNote() {
+    const seen = this.dialogsSeen || [];
+    this.dialogsSeen = [];
+    this.dialogPlan = null;
+    if (!seen.length) return {};
+    const d = seen[seen.length - 1];
+    const q = JSON.stringify(d.message);
+    const hint = d.type === 'alert' ? `The page showed a message box: ${q}. It is closed.`
+      : d.answered === 'accepted' ? `The page asked ${q} and was answered ${d.type === 'prompt' ? `with ${JSON.stringify(d.text)}` : 'OK'}.`
+        : d.type === 'beforeunload' ? 'The page asked whether to leave it: it says it holds changes that are not saved (a draft, an upload under way). It was answered "stay", so you are still on it. Finish or save there first; to leave anyway, repeat this call with dialog: "accept" (browser_open: leave: true).'
+          : d.type === 'prompt' ? `The page asked for a line of text: ${q}. It was answered with Cancel, so nothing was entered. To answer it, repeat this same call with dialog: "accept" and dialog_text: what to enter.`
+            : `The page asked ${q} in a box of its own (OK / Cancel). It was answered with Cancel, so nothing was done.${d.unseen ? ' (dialog: "accept" says yes to a question you have been shown; this one is shown to you now for the first time.)' : ''} If you do mean yes, repeat this same call with dialog: "accept".`;
+    return { dialog: d, ...(seen.length > 1 ? { dialogs: seen } : {}), dialogHint: hint };
   }
 
   async teardown({ keepBrowser = false, silent = false } = {}) {
@@ -1505,15 +1728,22 @@ class BrowserManager {
     return res?.ok ? res.value : null;
   }
 
-  async goto(url, { waitForLoad = true } = {}) {
+  async goto(url, { waitForLoad = true, leave = false } = {}) {
     const page = await this.ensurePage({ navigating: true });
     this.inFlight = 0;
     this.lastActivity = Date.now();
     let nav;
+    this.planDialogs({}, { leave });
     try {
       nav = await page.send('Page.navigate', { url }, { timeoutMs: 30000 });
     } catch (err) {
+      this.dialogNote();
       return { ok: false, error: { code: 'NAVIGATION_FAILED', message: err.message } };
+    }
+    // 1.5.103: the page it is on asked 「leave? changes may not be saved」 and was told "stay".
+    const asked = this.dialogNote();
+    if (asked.dialog?.type === 'beforeunload' && asked.dialog.answered === 'dismissed') {
+      return { ok: false, error: { code: 'LEAVE_ASKED', message: 'not opened: the page the browser is on says it holds changes that are not saved (a draft, an upload under way) and asked whether to leave. It was answered "stay", so that page is as it was. Finish or save there first; to leave it anyway and lose what is not saved, call browser_open again with leave: true.' }, dialog: asked.dialog };
     }
     if (nav?.errorText) {
       return { ok: false, error: { code: 'NAVIGATION_FAILED', message: `${nav.errorText} (${url})` } };
@@ -1567,7 +1797,7 @@ class BrowserManager {
     }
     try {
       const session = await this.ensureSession();
-      const nav = await this.goto(url);
+      const nav = await this.goto(url, { leave: args?.leave === true });
       if (!nav.ok) return nav;
       session.pageUrl = nav.url;
       this.lastUrl = nav.url;
@@ -1648,11 +1878,21 @@ class BrowserManager {
     };
   }
 
+  /** A result with what the page asked during the action. A box explains a page that did not change: that hint goes. */
+  withDialogs(result) {
+    const note = this.dialogNote();
+    if (!note.dialog) return result;
+    const { changed: _changed, sameTries: _tries, hint: _hint, dialogHint, ...rest } = { ...result, ...note };
+    this.deadClick = null;
+    return { ...rest, hint: dialogHint };
+  }
+
   async click(args) {
     try {
       await this.ensureSession();
       const resolved = await this.resolveTarget(args);
       if (!resolved.ok) return resolved;
+      this.planDialogs(args);
       const page = await this.ensurePage();
       const { x, y, tag, name } = resolved.target;
       // 1.5.101: something else lies over it (an open list, a menu, a dialog): the press would go to that. Not pressed.
@@ -1661,25 +1901,53 @@ class BrowserManager {
         const what = over.by || over.layer || over.tag;
         return errorResult('COVERED', `not clicked: ${name ? JSON.stringify(name) : 'that element'} is under something else on the page, and the click would have pressed THAT instead - ${JSON.stringify(what)}${over.layer && over.layer !== over.by ? ` (in: ${JSON.stringify(over.layer)})` : ''}. It is probably a list of suggestions, a menu or a dialog left open by the step before. Close it first - press Escape, or pick in it what you mean - and take a new browser_snapshot; then click again. Only if you do mean to press what lies on top, pass anyway: true.`, { covered: over });
       }
+      // 1.5.103: a drop-down list of the browser itself opens its choices in a window of its own - nothing of it
+      // is on the page to read or press, and it stays open over the page. It is chosen from by the choice's words.
+      if (tag === 'select' && !args?.hover) {
+        const res = await this.evaluateRaw(`(() => { const el = window.__assistTarget; if (!el || !el.options) return null; const w = (o) => String(o.text || '').replace(/\\s+/g, ' ').trim(); return { value: [...el.options].filter((o) => o.selected).map(w).join(', '), options: [...el.options].slice(0, 40).map(w) }; })()`);
+        const v = (res.ok && res.value) || { value: '', options: [] };
+        this.dialogNote();
+        return errorResult('NATIVE_LIST', `not clicked: ${name ? JSON.stringify(name.slice(0, 40)) : 'this'} is a drop-down list of the browser itself - its choices open in a window of their own that cannot be read or pressed from here. Choose with browser_type: this same ref or selector, and text: the words of the choice. It holds ${JSON.stringify(v.value)}; its choices: ${v.options.map((o) => `「${o}」`).join('、')}.`, { value: v.value, options: v.options });
+      }
       // A field only takes the cursor when it is clicked: that is not "nothing happened".
       const field = /^(input|textarea|select)$/.test(tag) || resolved.target.isContentEditable;
       const before = field ? '' : await this.pageMark();
+      // 1.5.103: a press that opens a new tab. This browser works in one tab and stays on it: the press looked
+      // like nothing happened. The new tab's address is told.
+      const newTabs = [];
+      const offTabs = this.session?.browser?.on?.('Target.targetCreated', (e) => { const t = e?.targetInfo; if (t?.type === 'page' && t.openerId && t.openerId === this.pageTargetId) newTabs.push(t.targetId); }) || (() => {});
 
       // Real input events, not el.click(): sites that check isTrusted work.
       // 1.5.97: the mouse arrives the way a hand moves it - from beside the element, then a short rest on
       // it - so a control that wakes on hover (mouseenter) is awake when it is pressed.
       const move = (mx, my) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: Math.max(0, mx), y: Math.max(0, my), button: 'none', buttons: 0 });
-      await move(x - Math.min(200, (resolved.target.w || 0) / 2) - 12, y - Math.min(120, (resolved.target.h || 0) / 2) - 8); // from outside it
-      await sleep(30);
+      // 1.5.103: right after a hover the mouse is resting on what the hover opened (a menu under 「更多」). Coming
+      // "from outside" took it off that menu on the way: the menu closed and the press went to whatever lay
+      // underneath - another button. From a hover, the mouse goes straight to the row.
+      const fromHover = Boolean(this.hoverRest && Date.now() - this.hoverRest < 60000);
+      this.hoverRest = 0;
+      if (!fromHover) {
+        await move(x - Math.min(200, (resolved.target.w || 0) / 2) - 12, y - Math.min(120, (resolved.target.h || 0) / 2) - 8); // from outside it
+        await sleep(30);
+      }
       await move(x - 4, y - 3);
       await sleep(30);
       await move(x, y);
       if (args?.hover) {
         // Only rest on it: a menu that opens on hover, and that a press would close again.
         await sleep(450);
-        return { ok: true, hovered: { tag, name, x, y }, ...(await this.clickEffect(before, { tag, name, x, y }, true)) };
+        this.hoverRest = Date.now();
+        return this.withDialogs({ ok: true, hovered: { tag, name, x, y }, ...(await this.clickEffect(before, { tag, name, x, y }, true)) });
       }
       await sleep(90);
+      // And whatever the mouse did on its way: what is about to be pressed must still be there. A press on the
+      // place where it was presses something else.
+      const there = await this.evaluateRaw(`(() => { const el = window.__assistTarget; if (!el) return true; if (!el.isConnected) return false; const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return false; const s = (el.ownerDocument.defaultView || window).getComputedStyle(el); return s.visibility !== 'hidden' && s.display !== 'none'; })()`);
+      if (there.ok && there.value === false) {
+        offTabs();
+        this.dialogNote();
+        return errorResult('WENT_AWAY', `not clicked: ${name ? JSON.stringify(name.slice(0, 40)) : 'that element'} went away as the mouse moved to it (a menu that stays open only while the mouse rests on it). Open it again with hover: true on what opens it, and click the row right after - nothing in between.`);
+      }
       await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
       await sleep(40);
       await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
@@ -1690,17 +1958,164 @@ class BrowserManager {
       await this.waitForReadyState({ timeoutMs: 6000 });
       await this.waitForIdle({ timeoutMs: 6000 });
       const location = await this.currentLocation();
+      offTabs();
+      let tabUrl = '';
+      for (let i = 0; newTabs.length && i < 8 && !/^https?:/i.test(tabUrl); i += 1) {
+        const info = await this.session.browser.send('Target.getTargetInfo', { targetId: newTabs[newTabs.length - 1] }, { timeoutMs: 3000 }).catch(() => null);
+        tabUrl = String(info?.targetInfo?.url || '');
+        if (!/^https?:/i.test(tabUrl)) await sleep(200);
+      }
+      const effect = await this.clickEffect(before, { tag, name, x, y }, false);
+      if (newTabs.length) this.deadClick = null;
 
-      return {
+      return this.withDialogs({
         ok: true,
         clicked: { tag, name, x, y },
         url: location?.url || '',
         title: location?.title || '',
-        ...(await this.clickEffect(before, { tag, name, x, y }, false)),
+        ...(newTabs.length
+          ? { openedTab: { url: /^https?:/i.test(tabUrl) ? tabUrl : '' }, hint: `This press opened a new tab${/^https?:/i.test(tabUrl) ? ` at ${tabUrl}` : ''}. This browser works in one tab, and the one you are on has not moved. ${/^https?:/i.test(tabUrl) ? 'To go on there, browser_open that address.' : 'If it was a sign-in window, the human signs in there (request_takeover).'}` }
+          : effect),
+      });
+    } catch (err) {
+      this.dialogNote();
+      return browserFailure(err);
+    }
+  }
+
+  /**
+   * 1.5.103: turn the wheel over a place on the page - a list inside the page that loads more as it is moved,
+   * a wheel of hours, a long dialog. The keys (End, PageDown) move only the page itself, and only when nothing
+   * inside it holds the focus. `to`: down / up (most of one screen of that list), bottom / top (until it stops).
+   */
+  async scroll(args) {
+    const to = ['down', 'up', 'bottom', 'top'].includes(String(args?.to || 'down')) ? String(args?.to || 'down') : '';
+    if (!to) return errorResult('BAD_ARGS', 'browser_scroll: to is one of down, up, bottom, top');
+    const times = Math.min(Math.max(Number(args?.times) || 1, 1), 20);
+    try {
+      await this.ensureSession();
+      const page = await this.ensurePage();
+      let at = null;
+      if (args?.ref || args?.selector) {
+        const resolved = await this.resolveTarget(args);
+        if (!resolved.ok) return resolved;
+        at = { x: resolved.target.x, y: resolved.target.y, name: resolved.target.name, tag: resolved.target.tag };
+      } else {
+        const v = await this.evaluateRaw('({ x: Math.round(window.innerWidth / 2), y: Math.round(window.innerHeight / 2) })');
+        at = { x: v.value?.x || 400, y: v.value?.y || 300, name: '', tag: 'page' };
+        await this.evaluateRaw('(() => { window.__assistTarget = null; return true; })()');
+      }
+      // What moves there: the nearest thing around that point that can be scrolled, else the page.
+      const mark = async () => {
+        const res = await this.evaluateRaw(`(() => {
+          let el = window.__assistTarget || document.elementFromPoint(${at.x}, ${at.y});
+          let box = null;
+          for (let n = el, i = 0; n && n.nodeType === 1 && i < 40; n = n.parentElement || (n.getRootNode && n.getRootNode().host) || (n.ownerDocument.defaultView && n.ownerDocument.defaultView.frameElement) || null, i += 1) {
+            const s = (n.ownerDocument.defaultView || window).getComputedStyle(n);
+            if (/(auto|scroll)/.test(s.overflowY) && n.scrollHeight > n.clientHeight + 4) { box = n; break; }
+          }
+          box = box || document.scrollingElement || document.documentElement;
+          return { top: Math.round(box.scrollTop), room: Math.round(box.scrollHeight - box.clientHeight), view: Math.round(box.clientHeight), page: box === document.scrollingElement || box === document.documentElement };
+        })()`);
+        return res.ok && res.value ? res.value : { top: 0, room: 0, view: 600, page: true };
+      };
+      const start = await mark();
+      const sign = to === 'up' || to === 'top' ? -1 : 1;
+      const toEnd = to === 'bottom' || to === 'top';
+      // To an end: all the way in one turn of the wheel, and again for as long as the list grows (it loads more
+      // when its end comes into view) - a few dozen rounds or twenty seconds, then it says it is still growing.
+      const rounds = toEnd ? 40 : times;
+      const until = Date.now() + 20000;
+      let now = start;
+      let turns = 0;
+      let growing = false;
+      for (let i = 0; i < rounds && Date.now() < until; i += 1) {
+        const step = toEnd ? (sign > 0 ? now.room - now.top : now.top) + now.view : Math.max(120, Math.round(now.view * 0.8));
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: 0, deltaY: sign * step });
+        await sleep(260);
+        await this.waitForIdle({ timeoutMs: 2500 }).catch(() => {});
+        let next = await mark();
+        // at the end of a list that loads more, the new rows take a moment
+        if (toEnd && sign > 0 && next.room === now.room && next.top >= next.room - 2) { await sleep(600); next = await mark(); }
+        turns += 1;
+        const still = next.top === now.top && next.room === now.room;
+        growing = next.room > now.room;
+        now = next;
+        if (still) break;
+      }
+      const moved = now.top - start.top;
+      const atEnd = sign > 0 ? now.top >= now.room - 2 : now.top <= 2;
+      const location = await this.currentLocation();
+      return {
+        ok: true,
+        scrolled: { to, moved, top: now.top, of: now.room, ...(now.page ? { what: 'the page' } : { what: 'a list inside the page' }), ...(now.room > start.room ? { grew: true } : {}) },
+        atEnd: atEnd && !(toEnd && growing),
+        url: location?.url || '',
+        ...(moved === 0 && now.room === start.room ? { hint: atEnd ? 'It was already at that end: nothing more to show this way.' : 'Nothing moved there. Give the ref of something inside the list you mean to scroll.' }
+          : toEnd && sign > 0 && growing ? { hint: 'The list was still loading more when this stopped: call browser_scroll to: "bottom" again for the rest.' } : {}),
+        turns,
       };
     } catch (err) {
       return browserFailure(err);
     }
+  }
+
+  /**
+   * 1.5.103: files through what a person would press or drop them on. The page has no file box to set: it makes
+   * one when its upload button is pressed (and never puts it on the page), or it only takes files dropped on an
+   * area. The button is pressed with the file window caught - none opens - and the files are handed over; if no
+   * file window came and no file box appeared, the files are dropped on it.
+   */
+  async uploadThrough(args, absPaths, target) {
+    const page = await this.ensurePage();
+    const { x, y, name, tag } = target;
+    const names = absPaths.map((p) => p.split(/[\\/]/).pop());
+    const boxCount = async () => { const r = await this.evaluateRaw(`(() => { let n = 0; const walk = (root) => { n += root.querySelectorAll('input[type=file]').length; for (const h of root.querySelectorAll('*')) { if (h.shadowRoot) walk(h.shadowRoot); else if (/^I?FRAME$/.test(h.tagName)) { try { if (h.contentDocument) walk(h.contentDocument); } catch (e) { /* another site */ } } } }; walk(document); return n; })()`); return r.ok ? Number(r.value) || 0 : 0; };
+    const boxesBefore = await boxCount();
+    const before = await this.pageMark();
+    await page.send('DOM.enable').catch(() => {});
+    let chooser = null;
+    const off = page.on('Page.fileChooserOpened', (e) => { chooser = chooser || e; });
+    await page.send('Page.setInterceptFileChooserDialog', { enabled: true });
+    try {
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none', buttons: 0 });
+      await sleep(60);
+      await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+      await sleep(40);
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
+      for (let i = 0; i < 12 && !chooser; i += 1) await sleep(150);
+      if (chooser && !chooser.backendNodeId) {
+        return errorResult('FILE_WINDOW_ONLY', `${name ? JSON.stringify(name.slice(0, 40)) : 'that button'} opens the system's own file window with nothing behind it on the page that files can be handed to. Look for another way on the page (a drop area, a 上传 button elsewhere), or the human picks the file (request_takeover).`);
+      }
+      if (chooser) {
+        if (chooser.mode === 'selectSingle' && absPaths.length > 1) {
+          await page.send('DOM.setFileInputFiles', { files: [], backendNodeId: chooser.backendNodeId }).catch(() => {});
+          return errorResult('ONE_FILE_ONLY', `${name ? JSON.stringify(name.slice(0, 40)) : 'that button'} takes one file at a time and ${absPaths.length} were given. Nothing was handed over: upload them one by one.`);
+        }
+        await page.send('DOM.setFileInputFiles', { files: absPaths, backendNodeId: chooser.backendNodeId }, { timeoutMs: 60000 });
+        return { ok: true, uploaded: absPaths.length, files: names, through: { pressed: name || tag, how: 'the file window it opens (caught, none was shown)' }, note: 'The files were handed to the page; look at the page returned here for them (a big file takes a while: browser_snapshot with wait_for waits for the words that say it is done).' };
+      }
+    } finally {
+      off();
+      await page.send('Page.setInterceptFileChooserDialog', { enabled: false }).catch(() => {});
+    }
+    // The press opened something that holds a file box (a dialog with the real upload form): that one is set.
+    if ((await boxCount()) > boxesBefore) {
+      const via = await this.upload({ index: args?.index }, absPaths);
+      return via?.ok ? { ...via, through: { pressed: name || tag, how: 'a file box that appeared after the press' } } : via;
+    }
+    // Dropped on it, as from a folder window.
+    const data = { items: [], files: absPaths, dragOperationsMask: 1 };
+    for (const type of ['dragEnter', 'dragOver', 'drop']) {
+      await page.send('Input.dispatchDragEvent', { type, x, y, data }, { timeoutMs: 20000 });
+      await sleep(type === 'drop' ? 400 : 60);
+    }
+    await this.waitForIdle({ timeoutMs: 4000 }).catch(() => {});
+    const after = await this.pageMark();
+    if (before && after && before === after) {
+      return errorResult('NOT_TAKEN', `${name ? JSON.stringify(name.slice(0, 40)) : 'that element'} did not take the files: pressing it opened no file window and no file box, and nothing on the page changed when the files were dropped on it. Give the ref of the page's real upload button or drop area (browser_snapshot shows what it offers).`);
+    }
+    return { ok: true, uploaded: absPaths.length, files: names, through: { droppedOn: name || tag, how: 'dropped on it' }, note: 'The files were dropped on that area and the page changed; look at the page returned here to see that it took them.' };
   }
 
   /**
@@ -1729,6 +2144,19 @@ class BrowserManager {
     try {
       await this.ensureSession();
       const page = await this.ensurePage();
+      // 1.5.103: told what to press or drop on (a ref, or a selector of something that is not a file box).
+      if (args?.ref || args?.selector) {
+        const resolved = await this.resolveTarget({ ref: args.ref, selector: args.ref ? undefined : args.selector }).catch(() => null);
+        if (args?.ref && !resolved?.ok) return resolved || errorResult('ELEMENT_NOT_FOUND', 'that ref is not on the page');
+        if (resolved?.ok && resolved.target.inputType !== 'file') return await this.uploadThrough(args, absPaths, resolved.target);
+        if (resolved?.ok && args?.ref) {
+          const found = await page.send('Runtime.evaluate', { expression: 'window.__assistTarget || null', returnByValue: false });
+          if (!found?.result?.objectId) return errorResult('NO_FILE_BOX', 'that file box went away (the page changed)');
+          await page.send('DOM.enable').catch(() => {});
+          await page.send('DOM.setFileInputFiles', { files: absPaths, objectId: found.result.objectId }, { timeoutMs: 60000 });
+          return { ok: true, uploaded: absPaths.length, files: absPaths.map((p) => p.split(/[\\/]/).pop()), note: 'The files were handed to the page; look at the page returned here for them.' };
+        }
+      }
       // 1.5.64: every file box on the page - hidden ones, ones in an open dialog, in shadow DOM and in
       // same-site frames - with what it takes (accept) and the words near it. 11-23 B站's cover box was
       // a hidden image box (#1) among four others; the bot did not know which and spent ~60 steps.
@@ -1773,7 +2201,7 @@ class BrowserManager {
       const listText = shownList.map(say).join('; ');
       const HIDDEN_NOTE = 'Hidden file boxes (display:none, inside a dialog, in shadow DOM or a same-site frame) are set directly by this tool - no need to click 上传 or open a file picker first.';
       if (!boxes.length) {
-        return errorResult('NO_FILE_BOX', `no file box (input type=file) on this page. ${HIDDEN_NOTE} If the page builds its file box only after a click on its upload area, click that once (browser_click), then call browser_upload again.`);
+        return errorResult('NO_FILE_BOX', `no file box (input type=file) on this page. The page makes one only when its upload button is pressed, or takes files dropped on an area: call browser_upload again with ref - the ref of that button or area from the page elements. It is pressed for you with the file window caught (none opens), or the files are dropped on it. Do not click it yourself first.`);
       }
       const pool = args?.selector ? shownList.filter((b) => b.matches) : shownList;
       if (!pool.length) return errorResult('NO_FILE_BOX', `no file box matches selector ${sel}. The file boxes on this page: ${listText}. ${HIDDEN_NOTE}`, { boxes: shownList });
@@ -1815,28 +2243,86 @@ class BrowserManager {
       if (!resolved.ok) return resolved;
       const page = await this.ensurePage();
       const { x, y, tag, name } = resolved.target;
+      const kind = tag === 'select' ? 'select' : String(resolved.target.inputType || '');
+
+      // 1.5.103: fields that take no typing. A drop-down list of the browser itself is chosen from by the words
+      // of the choice; a date, a time, a slider is given its value. Typed at as text, nothing went in - and the
+      // answer said ok (a slider jumped to its middle, where the click fell).
+      if (kind === 'select') {
+        const res = await this.evaluateRaw(chooseExpression(text));
+        const v = res.ok ? res.value : { ok: false, code: 'EVAL_ERROR', message: res.error?.message };
+        if (!v?.ok) {
+          const list = (v?.options || []).map((o) => `「${o}」`).join('、');
+          return errorResult(v?.code || 'NO_SUCH_CHOICE', v?.code === 'WHICH_CHOICE' ? `${JSON.stringify(text)} fits several choices of this list: ${list}. Pass the whole words of one.` : v?.code === 'NO_SUCH_CHOICE' ? `this list has no choice ${JSON.stringify(text)}. Its choices: ${list}. Pass the words of one of them.` : (v?.message || 'the list could not be set'), v?.options ? { options: v.options } : {});
+        }
+        const location = await this.currentLocation();
+        return { ok: true, typed: { tag, name, text }, chosen: v.value, value: v.value, matched: true, submitted: false, url: location?.url || '' };
+      }
+      if (SET_TYPES.has(kind)) {
+        const value = fieldValueFor(kind, text);
+        if (value === null) return errorResult('BAD_VALUE', `this is a ${kind} field and ${JSON.stringify(text)} was not understood. Write it like ${SET_FORMAT[kind]}.`);
+        const res = await this.evaluateRaw(setValueExpression(value, kind));
+        const v = res.ok ? res.value : { ok: false, code: 'EVAL_ERROR', message: res.error?.message };
+        if (!v?.ok) return errorResult(v?.code || 'TYPE_FAILED', v?.message || 'the field could not be set');
+        if (!v.took) {
+          const allows = v.min || v.max ? ` It allows ${v.min || '…'} to ${v.max || '…'}${v.step ? `, in steps of ${v.step}` : ''}.` : '';
+          return errorResult('BAD_VALUE', `the ${kind} field does not take ${JSON.stringify(value)}.${allows} Nothing was changed: it still holds ${JSON.stringify(v.value)}.`, { value: v.value });
+        }
+        const location = await this.currentLocation();
+        return { ok: true, typed: { tag, name, text }, value: v.value, matched: true, submitted: false, url: location?.url || '' };
+      }
+      if (['checkbox', 'radio', 'file', 'button', 'submit', 'reset', 'image'].includes(kind)) {
+        return errorResult('NOT_A_TEXT_FIELD', kind === 'file' ? 'this is a file box: use browser_upload' : `this is a ${kind === 'checkbox' || kind === 'radio' ? kind : 'button'}, not a field to type into: press it with browser_click${kind === 'checkbox' || kind === 'radio' ? ' (its "checked" in the page elements says how it stands now)' : ''}.`);
+      }
+      this.planDialogs(args);
 
       // Focus through a real mouse click at the element centre, then clear and
       // insert. insertText is a single trusted-ish text input, which is what
       // modern frameworks listen for.
       await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
       await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
+      // 1.5.103: what took the focus has no text of its own (no value, not an editor): a control that listens to
+      // the keys themselves. The characters go as key presses; a plain piece of the page takes nothing.
+      const takes = await this.evaluateRaw(`(() => {
+        const el = ${ACTIVE};
+        if (!el) return 'nothing';
+        if (('value' in el && typeof el.value === 'string') || el.isContentEditable) return 'text';
+        return el === el.ownerDocument.body || el === el.ownerDocument.documentElement ? 'nothing' : 'keys';
+      })()`);
+      if (takes.ok && takes.value !== 'text') {
+        if (takes.value !== 'keys') {
+          this.dialogNote();
+          return errorResult('NOT_A_TEXT_FIELD', `nothing was typed: ${name ? JSON.stringify(name) : 'that element'} (a <${tag}>) is not a field and did not take the cursor. Type into a field the page offers (role "textbox" in its elements); if the field only appears after a click, click first.`);
+        }
+        for (const ch of text) {
+          const code = /^[a-z0-9]$/i.test(ch) ? ch.toUpperCase().charCodeAt(0) : 0;
+          const base = { key: ch, ...(code ? { windowsVirtualKeyCode: code, nativeVirtualKeyCode: code } : {}) };
+          await page.send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, text: ch, unmodifiedText: ch });
+          await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+        }
+        if (args?.submit) await pressKey(page, parseKey('Enter'));
+        await sleep(120);
+        const location = await this.currentLocation();
+        return this.withDialogs({ ok: true, typed: { tag, name, text }, asKeys: true, value: null, submitted: Boolean(args?.submit), url: location?.url || '',
+          note: 'This control has no text of its own to read back: the characters were sent as key presses. The page after it shows what it made of them.' });
+      }
+      if (args?.secret) await this.evaluateRaw(`(() => { const el = ${ACTIVE}; if (!el) return false; (window.__assistSecret = window.__assistSecret || new WeakSet()).add(el); return true; })()`);
       // 1.5.50 (S1): a rich editor (小红书's body, any contenteditable) keeps its
       // own model of the text: it is cleared with a real key, paragraphs are
       // typed with Enter between them, and append: true writes at the end. The
       // 发布 bot wrote a CDP script for each of these, every post.
       const probe = await this.evaluateRaw(`(() => {
-        const el = document.activeElement;
+        const el = ${ACTIVE};
         return Boolean(el && el.isContentEditable && !('value' in el && typeof el.value === 'string'));
       })()`);
       const rich = probe.ok && probe.value === true;
       const append = Boolean(args?.append);
       if (append) {
         await this.evaluateRaw(`(() => {
-          const el = document.activeElement;
+          const el = ${ACTIVE};
           if (!el) return false;
           if ('value' in el && typeof el.value === 'string') { const n = el.value.length; try { el.setSelectionRange(n, n); } catch { /* not a text box */ } return true; }
-          if (el.isContentEditable) { const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return true; }
+          if (el.isContentEditable) { const r = el.ownerDocument.createRange(); r.selectNodeContents(el); r.collapse(false); const s = el.ownerDocument.defaultView.getSelection(); s.removeAllRanges(); s.addRange(r); return true; }
           return false;
         })()`);
         // 1.5.100: an editor with its own idea of the caret writes where IT last saw the caret - the click above
@@ -1849,9 +2335,9 @@ class BrowserManager {
         }
       } else if (rich) {
         await this.evaluateRaw(`(() => {
-          const el = document.activeElement;
-          const r = document.createRange(); r.selectNodeContents(el);
-          const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+          const el = ${ACTIVE};
+          const r = el.ownerDocument.createRange(); r.selectNodeContents(el);
+          const s = el.ownerDocument.defaultView.getSelection(); s.removeAllRanges(); s.addRange(r);
           return true;
         })()`);
         await pressKey(page, parseKey('Backspace'));
@@ -1866,7 +2352,7 @@ class BrowserManager {
         }
       } else {
         await this.evaluateRaw(`(() => {
-          const el = document.activeElement;
+          const el = ${ACTIVE};
           if (!el) return false;
           if ('value' in el) { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); return true; }
           if (el.isContentEditable) { el.textContent = ''; return true; }
@@ -1910,7 +2396,7 @@ class BrowserManager {
       const squeeze = (v) => String(v ?? '').replace(/\s+/g, '');
       if (!rich && !append && actual !== text) {
         await this.evaluateRaw(`(() => {
-          const el = document.activeElement;
+          const el = ${ACTIVE};
           if (!el) return false;
           if ('value' in el) { el.value = ''; } else if (el.isContentEditable) { el.textContent = ''; }
           return true;
@@ -1938,18 +2424,20 @@ class BrowserManager {
       }
 
       const location = await this.currentLocation();
-      return {
+      return this.withDialogs({
         ok: true,
         typed: { tag, name, text, ...(append ? { append: true } : {}) },
-        value: actual ?? '',
+        // what was filled in from the vault is not read back to anyone
+        value: args?.secret ? '' : actual ?? '',
         matched,
         ...(matched ? {} : { hint: missing.length
           ? 'The field does not hold all of the text: the lines in "missing" are not there. Put the caret where they belong and type only those (append: true writes at the end) - do not write the text with a page script.'
           : 'The field holds something else than the text (extra or changed characters): read "value" before going on.', ...(missing.length ? { missing } : {}) }),
         submitted,
         url: location?.url || '',
-      };
+      });
     } catch (err) {
+      this.dialogNote();
       return browserFailure(err);
     }
   }
@@ -1969,11 +2457,12 @@ class BrowserManager {
     try {
       await this.ensureSession();
       const page = await this.ensurePage();
+      this.planDialogs(args);
       for (let t = 0; t < times; t += 1) for (const k of parsed) await pressKey(page, k);
       await sleep(150);
       await this.waitForIdle({ timeoutMs: 4000 }).catch(() => {});
       const location = await this.currentLocation();
-      return { ok: true, pressed: spec, times, url: location?.url || '' };
+      return this.withDialogs({ ok: true, pressed: spec, times, url: location?.url || '' });
     } catch (err) {
       return browserFailure(err);
     }
@@ -1981,7 +2470,7 @@ class BrowserManager {
 
   async readFieldValue() {
     const res = await this.evaluateRaw(`(() => {
-      const el = document.activeElement;
+      const el = ${ACTIVE};
       if (!el) return null;
       if ('value' in el && typeof el.value === 'string') return el.value;
       if (el.isContentEditable) return el.textContent || '';
@@ -2275,9 +2764,10 @@ class BrowserManager {
     if (expression.length > 8000) return errorResult('BAD_ARGS', 'browser_eval is limited to 8000 characters');
     try {
       await this.ensureSession();
+      this.planDialogs(args);
       const res = await this.evaluateRaw(expression, { timeoutMs: 30000 });
-      if (!res.ok) return res;
-      return { ok: true, value: res.value, type: res.type };
+      if (!res.ok) { this.dialogNote(); return res; }
+      return this.withDialogs({ ok: true, value: res.value, type: res.type });
     } catch (err) {
       return browserFailure(err);
     }
@@ -2289,6 +2779,7 @@ class BrowserManager {
       return { ok: true, closed: false, message: 'no browser session was running' };
     }
     const pid = session.pid;
+    this.dialogPlan = { leave: true, accept: true }; // closing: a page that asks 「leave?」 is left
     try {
       await session.browser?.send('Browser.close', {}, { timeoutMs: 3000 });
     } catch {

@@ -448,7 +448,7 @@ export async function loginWallChecks({ check, toolsMod, groupsMod, readText }) 
   const agentSrc = await readText('../src/agent.mjs');
   const toolsSrc = await readText('../src/tools.mjs');
   check('G64-6b browser_open and browser_snapshot carry the hint; the takeover rules say: hand over the moment you hit it, never end the turn with a report that a site needs a login',
-    toolsSrc.includes('return withLoginWall(await browserManager(ctx).open(args));') && toolsSrc.includes('run: async (_args, ctx) => withLoginWall(await browserManager(ctx).snapshot()),')
+    toolsSrc.includes('return withLoginWall(await browserManager(ctx).open(args));') && toolsSrc.includes('if (!want && !gone) return withLoginWall(await mgr.snapshot());') && toolsSrc.includes('if (there) return withLoginWall({ ...snap, waited: { done: true, seconds: waited } });')
     && agentSrc.includes('Never end your turn with a report that a site needs a login'));
 
   // On the board: 发布 raises the takeover card; the board waits for the human; 「好了」 sends it back to work.

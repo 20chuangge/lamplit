@@ -61,6 +61,8 @@ export function stepWords({ name, args = {}, result = null, ok = true, page = ''
     case 'browser_click': {
       const label = r.clicked?.name || args.text || args.selector || args.ref || '';
       const moved = whereOf(after) && whereOf(after) !== at ? `，页面到了 ${whereOf(after)}` : '';
+      // 1.5.103: the page asked in a box of its own and was told No - the press did nothing, and nothing went out.
+      if (r.dialog?.answered === 'dismissed') return { did: `${on}点了${quoted(label)}，网页弹框问${quoted(r.dialog.message || '是否继续', 30)}，答的是取消（这一步没有做成）`, out: false, page: after };
       return { did: `${on}点了${quoted(label)}${moved}`, out: OUT_WORDS.test(String(label)), page: after };
     }
     case 'browser_eval': {

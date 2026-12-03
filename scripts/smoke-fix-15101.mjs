@@ -199,31 +199,34 @@ export async function fix15101Checks({ check, readText, skip = (n, why) => conso
   // several wait and the message is only 「发」: one line, no model call, nothing closes
   const callsBefore = asked.length;
   const recBefore = records.length;
-  const one = await rt.sayOnce({ botId: 'd101', turnId: 't-say', said: '发', answer: A.parkedPickLine(waiting2.length) });
+  const door3 = await rt.humanSaid({ botId: 'd101', text: '发' });
+  const one = await rt.sayOnce({ botId: 'd101', turnId: 't-say', said: '发', answer: door3.line || '' });
   const line = records.slice(recBefore);
   check('DRAFT101-3 two such cards wait and the human types only 「发」: which one is not said - the cards stay, no model is asked, and one line says to press the card to send (the message route asks this before it closes anything)',
     one.text.includes('有 2 份') && one.text.includes('点要发的那张卡片上的发送按钮') && asked.length === callsBefore && rt.parkedDrafts('d101').length === 2
     && line.length === 2 && line[0].kind === 'user' && line[0].text === '发' && line[1].kind === 'assistant' && line[1].text === one.text
-    && server.includes('if (draftsWaiting.length > 1 && GO_WORDS.test(text)) {') && server.includes('await state.runtime.sayOnce({ botId: bot.id, turnId, said: text, answer: parkedPickLine(draftsWaiting.length) });')
-    && server.indexOf('if (draftsWaiting.length > 1 && GO_WORDS.test(text)) {') < server.indexOf('for (const card of (!h && state.approvals.cancelOrphans?.(bot.id)) || []) {')
-    && server.indexOf('const busyNow = !h && state.runtime.busyTurn?.(bot.id, { any: true });') < server.indexOf('if (draftsWaiting.length > 1 && GO_WORDS.test(text)) {'),
+    && door3.line === A.parkedPickLine(waiting2.length) && !door3.closedDrafts
+    // 1.5.102: the route asks the one door, which says this before it closes anything
+    && server.includes('const heard = !h ? await state.runtime.humanSaid({ botId: bot.id, text }) : null;') && server.includes('await state.runtime.sayOnce({ botId: bot.id, turnId, said: text, answer: heard.line });')
+    && agent.indexOf('if (own.length > 1 && w.go) return { ...out, line: parkedPickLine(own.length) };') < agent.indexOf('for (const card of this.approvals.cancelOrphans?.(botId) || []) {')
+    && server.indexOf('const busyNow = !h && state.runtime.busyTurn?.(bot.id, { any: true });') < server.indexOf('const heard = !h ? await state.runtime.humanSaid({ botId: bot.id, text }) : null;'),
     J({ one, line, calls: [callsBefore, asked.length] }));
 
   // one waits and the human types 「发、」: the press on its send button
   const noon = q.pendingRecords().find((r) => JSON.parse(r.args).text.startsWith('Noon'));
   q.decide(noon.id, 'dismiss', '', 'human');
-  const closed = q.cancelOrphans('d101');
-  const answer = rt.parkedAnswer('d101', closed, ['发、']);
+  const heard4 = await rt.humanSaid({ botId: 'd101', text: '发、' });
+  const closed = heard4.closedDrafts || [];
   const cardsBefore = cards.length;
   script.push(post('p3', 'Morning post about a webhook'), { content: '发好了。', toolCalls: [] });
-  const go = await rt.runTurn({ botId: 'd101', text: '发、', source: 'chat', ...answer });
+  const go = await rt.runTurn({ botId: 'd101', text: '发、', source: 'chat', heard: heard4 });
   const goAsked = asked.find((t) => t.startsWith('发、')) || '';
   check('DRAFT101-4 one such card waits and the human types 「发、」 in the chat instead of pressing it: the card closes, the turn is given the card\'s own text with 「照下面的原文发…一字不改，不用再给他看，也不要换成别的草稿」, and that text goes out with no second card (12-03: the card\'s text was lost, another draft was shown on a second card, the morning post never went out)',
-    closed.length === 1 && closed[0].status === 'dismissed' && Boolean(answer.humanGo) && answer.hiddenNote.includes('Morning post about a webhook') && answer.hiddenNote.includes('答的是你的定时任务留下的那张草稿卡片')
+    closed.length === 1 && closed[0].status === 'dismissed' && heard4.words.go && goAsked.includes('答的是你的定时任务留下的那张草稿卡片')
     && go.status === 'success' && posted.join('|') === 'Morning post about a webhook' && cards.length === cardsBefore && goAsked.includes('一字不改，不用再给他看，也不要换成别的草稿') && goAsked.includes('Morning post about a webhook')
-    && server.includes("if (card.status === 'dismissed' && card.draft?.kind === 'post') closedDrafts.push(card);")
-    && server.includes("...(closedDrafts.length ? state.runtime.parkedAnswer(bot.id, closedDrafts, parts, body?.voiceCall === true ? VOICE_CALL_NOTE : '') : {}),"),
-    J({ closed: closed.map((c) => c.status), answer, go: go.status, posted, cards: [cardsBefore, cards.length], goAsked: goAsked.slice(0, 300) }));
+    && agent.includes("if (card.status === 'dismissed' && card.draft?.kind === 'post') closedDrafts.push(card);")
+    && agent.includes('const given = door.closedDrafts?.length ? this.parkedAnswer(bot.id, door.closedDrafts, parts || [door.words.text]) : {};') && server.includes('...(heard ? { heard } : {}),'),
+    J({ closed: closed.map((c) => c.status), go: go.status, posted, cards: [cardsBefore, cards.length], goAsked: goAsked.slice(0, 300) }));
 
   // other words: the turn reads what the card held; a changed text is shown as ever
   script.push(post('p4', 'Evening post, in Chinese'));
@@ -246,27 +249,28 @@ export async function fix15101Checks({ check, readText, skip = (n, why) => conso
     script.push(post('p6', 'Night post about a cron job'));
     await rt.runTurn({ botId: 'd101', text: '发今天的帖', source: 'routine', unattended: true, routineId: 'r1' });
     const waitedF = rt.parkedDrafts('d101').length;
-    const given = await rt.saidFromChannel('d101', '发');
+    const given = await rt.humanSaid({ botId: 'd101', text: '发' });
     const cardsF = cards.length;
     const postedF = posted.length;
     script.push(post('p7', 'Night post about a cron job'), { content: '发好了。', toolCalls: [] });
-    const viaFeishu = await rt.runTurn({ botId: 'd101', text: '发\n\n（这条消息来自飞书，用户在手机上；回复会发回飞书。）', source: 'feishu', ...given });
+    const viaFeishu = await rt.runTurn({ botId: 'd101', text: '发\n\n（这条消息来自飞书，用户在手机上；回复会发回飞书。）', source: 'feishu', heard: given });
     const cardsAfterF = cards.length;
     script.push(post('p8', 'Late post one'));
     await rt.runTurn({ botId: 'd101', text: '发今天的帖', source: 'routine', unattended: true, routineId: 'r1' });
     script.push(post('p9', 'Late post two'));
     await rt.runTurn({ botId: 'd101', text: '发今天的帖', source: 'routine', unattended: true, routineId: 'r1' });
-    const two = await rt.saidFromChannel('d101', '发');
+    const two = await rt.humanSaid({ botId: 'd101', text: '发' });
     const stillTwo = rt.parkedDrafts('d101').length;
-    const plain = await rt.saidFromChannel('d101', '今天发了几条？');
+    const plainDoor = await rt.humanSaid({ botId: 'd101', text: '今天发了几条？' });
+    const plain = rt.parkedAnswer('d101', plainDoor.closedDrafts || [], ['今天发了几条？']);
     const feishu = await readText('../src/feishu.mjs');
     check('FEISHU101-14 「发」 typed in Feishu is the same 「发」 (the channel puts its own note behind the words, so it was never read as one): one draft waits - its card closes and its text goes out as it stood with no second card; two wait - one line, nothing starts, the cards stay; other words close the cards and the turn reads what they held',
-      waitedF === 1 && Boolean(given.humanGo) && String(given.hiddenNote || '').includes('Night post about a cron job') && viaFeishu.status === 'success'
+      waitedF === 1 && given.words.go && given.closedDrafts?.length === 1 && viaFeishu.status === 'success'
       && posted.length === postedF + 1 && posted.at(-1) === 'Night post about a cron job' && cardsAfterF === cardsF
       && two.line === A.parkedPickLine(2) && stillTwo === 2 && !plain.humanGo && String(plain.hiddenNote || '').includes('Late post one') && rt.parkedDrafts('d101').length === 0
-      && feishu.includes("const given = (await o.runtime.saidFromChannel?.(id, full)?.catch?.(() => null)) || {};")
-      && feishu.includes("o.runtime.runTurn({ botId: id, ...(given.hiddenNote ? { hiddenNote: given.hiddenNote } : {}), ...(given.humanGo ? { humanGo: given.humanGo } : {}), text: "),
-      J({ waitedF, given: { go: given.humanGo, note: String(given.hiddenNote || '').slice(0, 120) }, viaFeishu: viaFeishu.status, posted: posted.slice(-2), cards: [cardsF, cardsAfterF], two, stillTwo, plain: Object.keys(plain) }));
+      && feishu.includes("const heard = (await o.runtime.humanSaid?.({ botId: id, text: full })?.catch?.(() => null)) || null;")
+      && feishu.includes("o.runtime.runTurn({ botId: id, ...(heard ? { heard } : {}), text: "),
+      J({ waitedF, given: { go: given.words.go, closed: given.closedDrafts?.length }, viaFeishu: viaFeishu.status, posted: posted.slice(-2), cards: [cardsF, cardsAfterF], two, stillTwo, plain: Object.keys(plain) }));
   }
 
   // --- 2a. an answer of the model that never came is asked for again ---------------------------------------------
@@ -333,7 +337,7 @@ export async function fix15101Checks({ check, readText, skip = (n, why) => conso
       && pubSaw.includes('一字不改，不用再给他看（不要再做预览、不要再出草稿卡片）') && pubSaw.includes('这周读完了一本讲时间的书。')
       && /"approved":true/.test(drafted) && !/ALREADY_ON_A_CARD/.test(drafted)
       && r.ev.some((e) => e.type === 'approval.decided' && e.approvalId === all[0].id && e.status === 'dismissed')
-      && agent.includes('if (fromHuman && !wasHeld) this.goAnswersDraft(text, (group.members || []).filter((m) => !m.remote).map((m) => m.id || m), [group.coordinatorId]);'),
+      && agent.includes('if (fromHuman && !wasHeld) await this.humanSaid({ group, text });') && agent.includes('this.goAnswersDraft(w.text, local, [group.coordinatorId]);'),
       J({ first: first.status, waited: waitedBefore.length, ended: Boolean(ended), cards: all.map((c) => [c.status, c.note]), leadSaw: leadSaw.slice(-260), pubSaw: pubSaw.slice(-200), drafted: drafted.slice(0, 200) }));
     check('GROUP101-11 a scheduled run that stops on a post\'s draft says so in words where its work is watched - no tool name, and that a 「发」 is enough',
       first.summary === A.PARKED_DRAFT_LINE && !/post_draft|高风险/.test(first.summary) && first.summary.includes('回一句「发」也行'), J({ summary: first.summary }));
@@ -370,7 +374,7 @@ export async function fix15101Checks({ check, readText, skip = (n, why) => conso
     check('GROUP101-13 「发」 said to the coordinator in its own chat is the same press for the one draft a group mate left on a card: the card closes, the coordinator is told whose it was, and the mate is told with its next piece of work from the group; other words answer no card',
       r.rt.parkedDrafts('g101pub').length === 0 && [...r.q.records.values()][0]?.status === 'dismissed'
       && leadSaw.includes('答的是「发布」留在卡片上的那份草稿') && kept?.owner === 'g101pub' && kept.args.body === NOTE.body && other === null
-      && agent.includes('const answered = humanGo ? null : this.goAnswersDraft(text, mates, [bot.id]);'),
+      && agent.includes("const door = heard || await this.humanSaid({ botId: bot.id, text, cards: humanGo ? false : 'mates' });") && agent.includes('const answered = this.goAnswersDraft(w.text, mates, [botId]);'),
       J({ waiting: r.rt.parkedDrafts('g101pub').length, leadSaw: leadSaw.slice(-200), kept: Boolean(kept), other }));
     r.done();
   }

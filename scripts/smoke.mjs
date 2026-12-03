@@ -346,6 +346,7 @@ async function main() {
     await stage('1.5.99: a look its maker refuses goes to the next model, a press named by its words finds the element', async () => (await import('./smoke-fix-1599.mjs')).fix1599Checks({ check }));
     await stage('1.5.100: lines typed into an editor that draws again after Enter arrive whole; model names its services still serve', async () => (await import('./smoke-fix-15100.mjs')).fix15100Checks({ check, readText }));
     await stage('1.5.101: a typed 「发」 answers the one draft that waits - in the chat or in the group -, a waiting draft holds up nothing, a model that gave no answer is asked again, a click sees what lies on top, the time of day comes with the message', async () => (await import('./smoke-fix-15101.mjs')).fix15101Checks({ check, readText }));
+    await stage('1.5.102: one door for the human\'s own words - each rule (发, 等一下, 删掉重发, the draft card) at each way in (chat, at work, group, mate, Feishu, board, another machine) -, two writes of one file in one instant', async () => (await import('./smoke-door-15102.mjs')).door15102Checks({ check, readText }));
     await stage('1.5.95: a scheduled draft is sent with one click, a hand-off always says how it stands, the board says what is at work', async () => (await import('./smoke-fix-1595.mjs')).fix1595Checks({ check, readText }));
     await stage('1.5.93: the step at hand can be stopped in words, the short line is not repeated', async () => (await import('./smoke-fix-1593.mjs')).fix1593Checks({ check, readText }));
     await stage('1.5.92: the bot offers the form itself, a service key goes where it is used, the reply is followed down', async () => (await import('./smoke-fix-1592.mjs')).fix1592Checks({ check, readText }));
@@ -10561,7 +10562,7 @@ async function scenarioCalm1540() {
     await liveCard;
     check('C40-4 a card left by a restart (no turn waits on it) closes when the human sends that bot something new; a card a turn waits on is not touched by that',
       closed.length === 1 && closed[0].id === 'ap_old' && closed[0].note === AP.NEW_MESSAGE_NOTE && stillWaiting === 1
-      && (await readText('../src/server.mjs')).includes('for (const card of (!h && state.approvals.cancelOrphans?.(bot.id)) || []) {'), JSON.stringify({ closed, stillWaiting }));
+      && (await readText('../src/server.mjs')).includes('const heard = !h ? await state.runtime.humanSaid({ botId: bot.id, text }) : null;') && (await readText('../src/agent.mjs')).includes('for (const card of this.approvals.cancelOrphans?.(botId) || []) {'), JSON.stringify({ closed, stillWaiting }));
   }
 
   // --- 1 + 4 over HTTP, in demo mode: the tidy demo stops on its card, then a new message --

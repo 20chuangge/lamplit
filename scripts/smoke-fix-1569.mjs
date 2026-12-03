@@ -83,7 +83,7 @@ export async function fix1569Checks({ check, toolsMod, readText }) {
     const late = rt.humanGoFor('a', Date.now() + 3 * 3600 * 1000);
     check('GO69-2 said in a group it counts for the members; a message that is neither go nor stop (「继续」) changes nothing; it lasts two hours',
       got && kept && late === null && A.STOP_GO_WORDS.test('先别发') && !A.STOP_GO_WORDS.test('已经好了')
-      && (await readText('../src/agent.mjs')).includes("if (fromHuman && !wasHeld) this.noteHumanGo(text, (group.members || []).filter((m) => !m.remote).map((m) => m.id || m));"));
+      && (await readText('../src/agent.mjs')).includes('if (fromHuman && !wasHeld) await this.humanSaid({ group, text });') && (await readText('../src/agent.mjs')).includes('this.noteHumanGo(w.text, reach);'));
   } finally {
     fs.rmSync(ws, { recursive: true, force: true });
   }

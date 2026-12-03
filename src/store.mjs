@@ -127,6 +127,17 @@ export async function readText(file, fallback = '') {
 }
 
 /**
+ * The temp file one write goes through. 1.5.102: the name was the process id and the millisecond, so two writes of
+ * the same file in one millisecond shared it - the first rename took the file away and the second failed (ENOENT):
+ * a routine deleted while another's run was being recorded answered 「出错了」. A count makes each name its own.
+ */
+let tmpCount = 0;
+function tmpNameFor(file) {
+  tmpCount = (tmpCount + 1) % 1e9;
+  return `${file}.${process.pid}.${Date.now()}.${tmpCount}.tmp`;
+}
+
+/**
  * Write via tmp + rename so a crash mid-write cannot leave a half-file behind.
  * Windows can throw EPERM/EBUSY when a virus scanner holds the target open for
  * a few ms, so we retry the rename a handful of times before giving up.
@@ -134,9 +145,22 @@ export async function readText(file, fallback = '') {
  * `data` may be a string (with `encoding`, default utf8) or a Buffer - avatar
  * uploads are binary, and they deserve the same no-half-file guarantee.
  */
-export async function writeFileAtomic(file, data, encoding = null) {
+export function writeFileAtomic(file, data, encoding = null) {
+  // 1.5.102: writes of one file go one after another, in the order they were asked. Side by side, each on its own
+  // temp file, the last rename to land won - not always the newest data - and on Windows many renames onto one
+  // target at once ran out of the retries below (EPERM).
+  const key = path.resolve(file);
+  const turn = (writesInTurn.get(key) || Promise.resolve()).then(() => writeFileNow(file, data, encoding));
+  const tail = turn.catch(() => {});
+  writesInTurn.set(key, tail);
+  tail.then(() => { if (writesInTurn.get(key) === tail) writesInTurn.delete(key); });
+  return turn;
+}
+const writesInTurn = new Map();
+
+async function writeFileNow(file, data, encoding) {
   await fsp.mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  const tmp = tmpNameFor(file);
   await fsp.writeFile(tmp, data, encoding);
   noteBefore(file, data);
   let lastErr;
@@ -335,7 +359,7 @@ function noteRefuses(dir, name, raw) {
 function writeNote(dir, note, sealed) {
   const file = path.join(dir, sealed ? TRUST_SEALED_FILE : TRUST_FILE);
   const text = sealed ? sealText(JSON.stringify(note)) : `${JSON.stringify(note, null, 2)}\n`;
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  const tmp = tmpNameFor(file);
   fs.writeFileSync(tmp, text, 'utf8');
   fs.renameSync(tmp, file);
   readNote.cache?.delete(file);
@@ -534,7 +558,7 @@ export async function writeJsonAtomic(file, value) {
 export function writeJsonSyncAtomic(file, value) {
   refuseLockedSeal(file);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  const tmp = tmpNameFor(file);
   const text = jsonTextFor(file, value);
   fs.writeFileSync(tmp, text, 'utf8');
   noteBefore(file, text);

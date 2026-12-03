@@ -70,7 +70,7 @@ import { ApprovalQueue, effectivePolicy, APPROVAL_LEVELS, phraseToPattern, inval
 import { readUsageRecords, recentRecords, summarizeUsage, readUsageSettings, saveUsageSettings, readUsageAlert, localDay, forgetSpent, knownPrice, spendRate, fixHandPrices, noteUsage, noteBalance, balancePace } from './usage.mjs';
 import { normalizeRule } from './rules.mjs';
 import { RoutineStore } from './routines.mjs';
-import { AgentRuntime, recoverInterruptedTurns, joinParts, GO_WORDS, parkedPickLine, machineClockNote } from './agent.mjs';
+import { AgentRuntime, recoverInterruptedTurns, joinParts, machineClockNote } from './agent.mjs';
 import { applyEdits as applyDraftEdits, cleanEdits as cleanDraftEdits } from './drafts.mjs';
 import * as memory from './memory.mjs';
 import * as skills from './skills.mjs';
@@ -693,7 +693,8 @@ export async function createAssistant({ port = DEFAULT_PORT, host = HOST } = {})
     askRemote: ({ machine, botId, text }) => askPeerBot(refs.peers, refs.peers.find(machine), {
       botId,
       text: `${text}\n\n（这条消息是用户在手机飞书里发的，由另一台机器转给你；你的回答会发回飞书。做出的图片、视频写出路径，会一起发过去。）`,
-      handoff: { depth: 1, chain: ['feishu', botId], budgetLeft: 6, from: { bot: '飞书里的用户' } },
+      // 1.5.102: the human's own words go with it (`said`) - they pass the one door on that machine as in its own chat.
+      handoff: { depth: 1, chain: ['feishu', botId], budgetLeft: 6, from: { bot: '飞书里的用户' }, said: { text: String(text || '').slice(0, 2000), direct: true } },
       workspaceDir,
     }),
     workspaceDir,
@@ -3785,6 +3786,11 @@ route('POST', /^\/api\/bots\/(?<id>[^/]+)\/message$/, async (_req, res, { params
   // Also when the work is a teammate's hand-off or a routine (1.2.165).
   // A group on another machine passes on the human's answer to what this bot asked (1.5.65): the question closes.
   if (h?.answered === true) state.runtime.humanSpoke?.(bot.id);
+  // 1.5.102: the human's own words came with the hand-over - typed in Feishu on that machine for this bot
+  // (direct), or said in a group there that this bot is a member of: they go through the one door here too.
+  const saidAfar = h?.said && typeof h.said === 'object' ? String(h.said.text || '').slice(0, 2000).trim() : '';
+  const heardAfar = saidAfar ? await state.runtime.humanSaid?.({ botId: bot.id, text: saidAfar, cards: h.said.direct === true }).catch(() => null) : null;
+  const afarNote = heardAfar?.line ? `（系统）有几份草稿在卡片上等他，他这句话看不出说的是哪一份：不要替他挑，把下面这句话原样告诉他，别的不要做。\n${heardAfar.line}` : '';
   // Its item on a group's task board waits on the human (1.5.66): this is the answer; the item goes on there.
   if (!h && body?.voiceCall !== true) {
     const toBoard = await state.runtime.answerInChat?.(bot.id, text, { turnId, source: 'chat' }).catch(() => null);
@@ -3798,25 +3804,20 @@ route('POST', /^\/api\/bots\/(?<id>[^/]+)\/message$/, async (_req, res, { params
       .catch((err) => state.bus.emit({ type: 'error', botId: bot.id, turnId, message: err.message }));
     return { turnId, botId: bot.id, aside: true };
   }
-  // 1.5.101: several drafts of its scheduled runs wait on their cards and the message is only 「发」 - which one is
-  // not said. Nothing closes; one line says to press the card to send. (One such card: the message answers it, below.)
-  const draftsWaiting = !h && body?.voiceCall !== true ? (state.runtime.parkedDrafts?.(bot.id) || []) : [];
-  if (draftsWaiting.length > 1 && GO_WORDS.test(text)) {
-    await state.runtime.sayOnce({ botId: bot.id, turnId, said: text, answer: parkedPickLine(draftsWaiting.length) });
+  // 1.5.102: the message goes through the one door (humanSaid) - 「发」 and 「删掉重发」 stand for the bots they reach;
+  // a card of this bot that no turn waits on any more closes (1.5.40: the human moved on); a draft a scheduled run
+  // left is answered by it (1.5.95, 1.5.101). Several such drafts and only 「发」: which one is not said - nothing
+  // closes, one line says to press the card. (A bot at work: aside() above takes it through the same door.)
+  const heard = !h ? await state.runtime.humanSaid({ botId: bot.id, text }) : null;
+  if (heard?.line) {
+    await state.runtime.sayOnce({ botId: bot.id, turnId, said: text, answer: heard.line });
     return { turnId, botId: bot.id, aside: true };
-  }
-  // The human moved on (1.5.40): a card of this bot that no turn waits on any more
-  // (left by a restart) closes, like the card of a turn their new message reaches.
-  const closedDrafts = []; // 1.5.101: the drafts of scheduled runs this message closed - the turn is given what they held
-  for (const card of (!h && state.approvals.cancelOrphans?.(bot.id)) || []) {
-    state.bus.emit({ type: 'approval.resolved', botId: bot.id, botName: bot.name, turnId: card.turnId, approvalId: card.id, tool: card.toolName, decision: card.status, note: card.note });
-    if (card.status === 'dismissed' && card.draft?.kind === 'post') closedDrafts.push(card);
   }
   const start = (parts, id) => {
     // Work came in while these were held (a hand-off, a routine; 1.5.65): they go to that turn, not beside it.
     const busyThen = !h && state.runtime.busyTurn?.(bot.id, { any: true });
     if (busyThen) {
-      return state.runtime.aside({ botId: bot.id, text: parts.length > 1 ? joinParts(parts) : parts[0], ...(parts.length > 1 ? { parts } : {}), turnId: id, source: 'chat', busy: busyThen })
+      return state.runtime.aside({ botId: bot.id, text: parts.length > 1 ? joinParts(parts) : parts[0], ...(parts.length > 1 ? { parts } : {}), turnId: id, source: 'chat', busy: busyThen, ...(heard ? { heard } : {}) })
         .catch((err) => state.bus.emit({ type: 'error', botId: bot.id, turnId: id, message: err.message }));
     }
     return startTurn(parts, id);
@@ -3824,13 +3825,15 @@ route('POST', /^\/api\/bots\/(?<id>[^/]+)\/message$/, async (_req, res, { params
   const startTurn = (parts, id) => state.runtime
     .runTurn({
       botId: bot.id, text: parts.length > 1 ? joinParts(parts) : parts[0], ...(parts.length > 1 ? { parts } : {}), source: h ? 'peer' : 'chat', turnId: id, ...(handoff || {}),
-      ...(h ? { hiddenNote: fromNote, fromBotId: fromLabel } : {}),
+      ...(h ? { hiddenNote: [fromNote, afarNote].filter(Boolean).join('\n\n'), fromBotId: fromLabel } : {}),
+      ...(heardAfar && h?.said?.direct === true && !heardAfar.line ? { heard: heardAfar } : {}),
       // A group's introduction asked from another machine (1.5.63): not work for the human here either. Older peers send no flag.
       ...(h?.kickoff === true ? { kickoff: true } : {}),
       // Said in a voice call (1.5.22): the bot knows it is spoken to and answers for the ear.
       ...(body?.voiceCall === true && !h ? { hiddenNote: VOICE_CALL_NOTE } : {}),
-      // 1.5.101: a typed 「发」 to the one draft that waited is the press on its send button; other words read what it held.
-      ...(closedDrafts.length ? state.runtime.parkedAnswer(bot.id, closedDrafts, parts, body?.voiceCall === true ? VOICE_CALL_NOTE : '') : {}),
+      // 1.5.102: what the one door made of the message (1.5.101: a typed 「发」 to the one draft that waited is the
+      // press on its send button; other words read what it held).
+      ...(heard ? { heard } : {}),
     })
     .catch((err) => {
       state.bus.emit({ type: 'error', botId: bot.id, turnId: id, message: err.message });

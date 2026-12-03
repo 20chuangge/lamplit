@@ -697,6 +697,41 @@ export function saidOrders(text) {
 /** What the bot is told with such an order: carry it through, no second ask. */
 export const ordersNote = (o) => `（系统）他这句话已经说了${[o.del ? '删' : '', o.repost ? '重发' : ''].filter(Boolean).join('、')}：这就是同意。${o.del ? '删除不会再弹确认卡片；' : ''}${o.repost ? '重新上传、点「发布」都直接做完，' : ''}不要中途停下来再问他要不要${o.repost ? '发' : '删'}。只有要删的东西认不准、或者内容和他上次看过的不一样了，才问。做完告诉他结果。`;
 
+/** The same, for work that comes out of what he said in a group or to a group mate (1.5.102). */
+export const orderStandsNote = (o) => `（系统）他刚才自己说了「${o.text}」：这就是同意。${o.del ? '删除不会再弹确认卡片；' : ''}${o.repost ? '重新上传、点「发布」都直接做完，' : ''}不要中途停下来再问他要不要${o.repost ? '发' : '删'}。只有要删的东西认不准、或者内容和他上次看过的不一样了，才问。做完告诉他结果。`;
+
+/**
+ * 1.5.102 - ONE DOOR for the human's own words. What one message of theirs is, read once and the same wherever
+ * it was said - their chat with a bot, while that bot works, a group, the chat of a group mate, Feishu, another
+ * machine: a go for publishing (GO_WORDS), taking it back (STOP_GO_WORDS), an order to delete or to post again
+ * (saidOrders). 12-03: 「这些不应该是通用规则吗？为什么每次只补一个入口」 - each rule had been read at the way in
+ * where its incident happened. Now AgentRuntime.humanSaid() is given every message and wordsGrant() every turn
+ * that reads one; nothing else reads these words (scripts/smoke-door-15102.mjs: the table of rule x way in).
+ */
+export function humanWords(text) {
+  const t = String(text || '').trim();
+  const o = saidOrders(t);
+  const go = GO_WORDS.test(t);
+  return { text: t, go, stop: !go && STOP_GO_WORDS.test(t), del: o.del, repost: o.repost };
+}
+/** Messages sent in a row, read in order: a later 「等一下」 takes back what came before it. */
+export function humanWordsOf(parts) {
+  const out = { text: '', go: false, stop: false, del: false, repost: false };
+  for (const p of (Array.isArray(parts) ? parts : [parts])) {
+    const w = humanWords(p);
+    if (w.stop) Object.assign(out, { text: w.text, go: false, del: false, repost: false, stop: true });
+    else if (w.go || w.del || w.repost) Object.assign(out, { text: w.text, go: out.go || w.go, del: out.del || w.del, repost: out.repost || w.repost, stop: false });
+    else if (!out.text) out.text = w.text;
+  }
+  return out;
+}
+/** How long the human's order to delete stands for the bots it reaches (the go itself: HUMAN_GO_MS). */
+const HUMAN_ORDER_MS = 30 * 60 * 1000;
+/** How long the human's words wait for the hand-over that carries them to a member on another machine. */
+const SAID_AFAR_MS = 10 * 60 * 1000;
+/** Said back when a typed 「发」 was the press on the draft card the turn at work was waiting on. */
+export const DRAFT_GO_ACK = '好，照卡片上的原文发。';
+
 /** The whole reply of a look-back that found nothing worth telling. */
 export const NOTHING_NEW = /^[「"]?(没有变化|无变化|NO_CHANGE)[」"]?[。.!！]?$/i;
 
@@ -1495,34 +1530,119 @@ export class AgentRuntime {
     return d;
   }
 
+  /** 1.5.102: the human's order to delete, for the bots it reaches - half an hour; 「等一下」「取消」 take it back. */
+  noteHumanOrder(w, botIds = []) {
+    this.humanOrders = this.humanOrders || new Map();
+    if (w?.del) for (const id of botIds) this.humanOrders.set(id, { at: Date.now(), text: String(w.text || '').slice(0, 20), del: true, repost: Boolean(w.repost), told: false });
+    else if (w?.stop) for (const id of botIds) this.humanOrders.delete(id);
+  }
+
+  humanOrderFor(botId, now = Date.now()) {
+    const o = this.humanOrders?.get(botId);
+    if (o && now - o.at > HUMAN_ORDER_MS) { this.humanOrders.delete(botId); return null; }
+    return o || null;
+  }
+
+  /** 「等一下」「先别发」 (1.5.102): what a turn of these bots holds from an earlier go or order is taken back with it. */
+  takeBackGo(botIds = []) {
+    const ids = new Set(botIds);
+    for (const g of this.chainGrants?.values?.() || []) if (ids.has(g.botId)) for (const k of ['go:publish', 'go:send', 'go:delete']) g.keys.delete(k);
+  }
+
   /**
-   * 1.5.101: a message from a channel that puts its own note behind the human's words (Feishu) - what the app's own
-   * route does with those words, so a 「发」 typed there is the same 「发」. -> { line }: several drafts wait and it
-   * is not said which (say this, start nothing); otherwise what the turn is given ({ hiddenNote, humanGo } or {}).
+   * 1.5.102 - THE ONE DOOR. Every message of the human comes through here once, from every way in: their chat
+   * with a bot (free: the message route and runTurn; at work: aside), a group (routeGroupMessage; an answer to a
+   * board's question: answerBoard / answerInChat), Feishu (the same two as the chat), another machine (the
+   * hand-over carries the words: `said`). What it does is the same for all of them:
+   *  - what a bot asked them is answered or moved past (1.5.65);
+   *  - 「发」 stands two hours for the bots it reaches - the bot and those that share a group with it, or a group's
+   *    members on this machine -, 「先别发」「等一下」 takes it back (1.5.69), also from a turn at work;
+   *  - 「删掉重发」 stands half an hour for the same bots (1.5.99 knew it in the bot's own chat only);
+   *  - the draft cards: a 「发」 is the press on the one draft that waits (1.5.101) - this bot's own, else a mate's
+   *    or a member's -, also while the bot works, and on the draft card the turn at work itself waits on; several
+   *    waiting: none is picked. Other words to a free bot close its left-over cards and the turn reads what they held.
+   * `cards`: true; 'mates' (a turn started without a way in: its own cards are not touched); false (only what stands).
+   * -> { words, line?, closedDrafts?, note?, inboxNote? } - `line`: say this and start nothing; the rest is for the
+   * turn that reads the message (runTurn's `heard`, aside's `heard`).
    */
-  async saidFromChannel(botId, said, where = '飞书') {
-    const words = String(said || '').trim();
-    const go = GO_WORDS.test(words);
-    const drafts = this.parkedDrafts(botId);
-    if (drafts.length > 1 && go) return { line: parkedPickLine(drafts.length) };
-    const closed = [];
-    for (const d of drafts) {
-      const rec = this.approvals?.decide?.(d.id, 'dismiss', NEW_MESSAGE_NOTE, 'system');
-      if (!rec || rec.error) continue;
-      closed.push(rec);
-      this.bus.emit({ type: 'approval.decided', approvalId: rec.id, botId, turnId: rec.turnId, status: rec.status, note: rec.note, late: true });
+  async humanSaid({ botId = null, group = null, text, busy = null, cards = true }) {
+    const w = humanWords(text);
+    const members = group ? (group.members || []) : [];
+    const local = members.filter((m) => !m.remote).map((m) => m.id || m);
+    const mates = group ? [] : await this.groupMates(botId).catch(() => []);
+    const reach = group ? local : [botId, ...mates];
+    for (const id of group ? local : [botId]) this.humanSpoke(id);
+    this.noteHumanGo(w.text, reach);
+    if (w.repost && !w.go) {
+      this.loadHumanGo();
+      for (const id of reach) this.humanGo.set(id, { at: Date.now(), text: w.text.slice(0, 20) });
+      this.saveHumanGo();
     }
-    const given = closed.length ? this.parkedAnswer(botId, closed, [words]) : {};
-    if (!go) return given;
-    const mates = await this.groupMates(botId).catch(() => []);
-    this.noteHumanGo(words, [botId, ...mates]);
-    const label = `你在${where}里回了「${words.slice(0, 20)}」`;
-    if (given.humanGo) return given;
-    const answered = this.goAnswersDraft(words, mates, [botId]);
-    if (answered) this.goDrafts.delete(botId);
-    const note = answered ? await this.goDraftNoteFor(botId, answered) : '';
-    const hiddenNote = [given.hiddenNote, note].filter(Boolean).join('\n\n');
-    return { ...(hiddenNote ? { hiddenNote } : {}), humanGo: label };
+    this.noteHumanOrder(w, reach);
+    if (w.stop) this.takeBackGo(reach);
+    // A member on another machine: the words travel with the next hand-over to it (runRemoteGroupTurn).
+    if (group && (w.go || w.stop || w.del || w.repost)) {
+      this.saidAfar = this.saidAfar || new Map();
+      for (const m of members.filter((x) => x.remote)) this.saidAfar.set(`${group.id}:${m.id}`, { at: Date.now(), text: w.text.slice(0, 200) });
+    }
+    const out = { words: w };
+    if (!cards) return out;
+    if (group) {
+      this.goAnswersDraft(w.text, local, [group.coordinatorId]);
+      return out;
+    }
+    const own = cards === 'mates' ? [] : this.parkedDrafts(botId);
+    if (own.length > 1 && w.go) return { ...out, line: parkedPickLine(own.length) };
+    if (busy) {
+      const live = busy.remote ? null : this.active.get(busy.turnId);
+      // Granted now, not when the turn next reads its messages: the step it is about to take is covered too.
+      if (live?.chain) this.wordsGrant(live.chain, botId, w);
+      if (!w.go || !live) return out;
+      // The turn at work waits on its own draft card: the typed go is the press on its 允许 (before: the card was
+      // closed as 已取消, the turn made the draft again, and a second card came).
+      const asked = this.approvals.pendingForTurn?.(busy.turnId) || [];
+      if (asked.length === 1 && asked[0].draft?.kind === 'post') {
+        const done = this.approvals.decide(asked[0].id, 'approve', `你回了「${w.text.slice(0, 20)}」`, 'human');
+        if (done && !done.error) return { ...out, line: DRAFT_GO_ACK, answeredCard: asked[0].id };
+      }
+      const answered = own.length === 1 ? this.goAnswersDraft(w.text, [botId], []) : this.goAnswersDraft(w.text, mates, [botId]);
+      if (!answered) return out;
+      this.goDrafts.delete(botId);
+      return { ...out, inboxNote: await this.goDraftNoteFor(botId, answered) };
+    }
+    // The human moved on (1.5.40): a card of this bot that no turn waits on any more closes; a draft a scheduled
+    // run left is answered by this message (1.5.95) - the turn is given what it held (parkedAnswer).
+    const closedDrafts = [];
+    if (cards === true) {
+      const bot = await this.bots.getBot(botId).catch(() => null);
+      for (const card of this.approvals.cancelOrphans?.(botId) || []) {
+        this.bus.emit({ type: 'approval.resolved', botId, botName: bot?.name || botId, turnId: card.turnId, approvalId: card.id, tool: card.toolName, decision: card.status, note: card.note });
+        if (card.status === 'dismissed' && card.draft?.kind === 'post') closedDrafts.push(card);
+      }
+    }
+    if (closedDrafts.length) out.closedDrafts = closedDrafts;
+    // Its own one draft is what the 「发」 answered - then it is not also a mate's.
+    const ownOne = w.go && closedDrafts.filter((c) => String(parkedArgs(c).body || '').trim()).length === 1;
+    if (w.go && !ownOne) {
+      const answered = this.goAnswersDraft(w.text, mates, [botId]);
+      if (answered) {
+        this.goDrafts.delete(botId);
+        out.note = await this.goDraftNoteFor(botId, answered);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * 1.5.102: what the human's words grant the turn that reads them - at its start, and for words that reach it
+   * while it works; its own chat, a group and Feishu alike. 「发」: publishing and sending ask no more in this chain
+   * (1.5.68); 「删掉重发」: that deletion and that re-post (1.5.99). -> the note the model is given with them, or ''.
+   */
+  wordsGrant(chainId, botId, w) {
+    const label = `你在聊天里说了「${String(w?.text || '').slice(0, 20)}」`;
+    if (w?.go || w?.repost) this.grantChain(chainId, botId, { keys: ['go:publish', 'go:send'], label });
+    if (w?.del) this.grantChain(chainId, botId, { keys: ['go:delete'], label });
+    return w?.del || w?.repost ? ordersNote(w) : '';
   }
 
   async goDraftNoteFor(botId, d) {
@@ -1611,6 +1731,7 @@ export class AgentRuntime {
 
   endChain(chainId) {
     this.chainGrants?.delete(chainId);
+    this.goStandsIn?.delete(chainId);
   }
 
   /** A chain cut off by the step limit that nothing goes on with ends after a while anyway. */
@@ -1823,11 +1944,9 @@ export class AgentRuntime {
     const fail = (err) => this.bus.emit({ type: 'error', groupId: group.id, turnId, message: err.message });
     // The human spoke in the group: a question a member left open is answered here or moved past (1.5.65).
     // Once per message, before it is held a moment (the held call comes back here with held: true).
-    if (fromHuman && !wasHeld) for (const m of group.members || []) if (!m.remote) this.humanSpoke?.(m.id);
-    // 「发」 said in the group counts for its members (1.5.69), 「先别发」 takes it back.
-    if (fromHuman && !wasHeld) this.noteHumanGo(text, (group.members || []).filter((m) => !m.remote).map((m) => m.id || m));
-    // 1.5.101: and it is the press on the one draft a member left on a card.
-    if (fromHuman && !wasHeld) this.goAnswersDraft(text, (group.members || []).filter((m) => !m.remote).map((m) => m.id || m), [group.coordinatorId]);
+    // 1.5.102: through the one door - 「发」 counts for the members (1.5.69), 「先别发」 takes it back, 「删掉重发」 stands
+    // for them too, and a 「发」 is the press on the one draft a member left on a card (1.5.101).
+    if (fromHuman && !wasHeld) await this.humanSaid({ group, text });
     if (fromHuman) this.wakeRuns?.delete(group.id);
     // The board runs (1.5.64; 11-23: cover 5 went to 发布, 画师 kept making it for 10 minutes):
     // the coordinator hears it and may stop or redirect a step - not whichever member is busy.
@@ -2098,7 +2217,7 @@ export class AgentRuntime {
     this.bus.emit({ type: 'turn.end', ...ev, status: 'success', summary: answer, steps: 0 });
   }
 
-  async aside({ botId, text, turnId: providedTurnId = null, source = 'chat', group = null, busy: givenBusy = null, parts = null }) {
+  async aside({ botId, text, turnId: providedTurnId = null, source = 'chat', group = null, busy: givenBusy = null, parts = null, heard = null }) {
     const busy = givenBusy || this.busyTurn(botId);
     const bot = await this.bots.getBot(busy?.remote && group?.coordinatorId ? group.coordinatorId : botId);
     if (!bot) throw httpError(404, 'BOT_NOT_FOUND', `no bot with id "${botId}"`);
@@ -2106,6 +2225,9 @@ export class AgentRuntime {
     const said = parts ? parts.join('\n') : String(text);
     // The human spoke to it: what it asked them is answered or moved past (1.5.65).
     this.humanSpoke?.(busy?.remote ? null : botId);
+    // 1.5.102: its own chat or Feishu while it works - the same door as when it is free (`heard`: the message came
+    // in while it was free and was read then; a group's words went through the door in routeGroupMessage).
+    const door = heard || group?.id || busy?.remote ? null : await this.humanSaid({ botId, text: said, busy, cards: Boolean(busy) });
     // "停下" while it works: stop the turn and its task now, like the stop button.
     if (busy && !busy.remote && !group?.id && isStopWords(said)) {
       const running = this.active.get(busy.turnId);
@@ -2123,6 +2245,18 @@ export class AgentRuntime {
       this.bus.emit({ type: 'turn.end', ...ev, status: 'success', summary: answer, steps: 0 });
       return { turnId, text: answer, stopped: true };
     }
+    // 1.5.102: the door answered it - the typed 「发」 was the press on the draft card this turn waited on, or several
+    // drafts wait and it is not said which: one line back, nothing more is handed to the turn.
+    if (door?.line) {
+      await this.record(bot.id, { kind: 'user', text: said, turnId, source });
+      await this.sayInPassing({ bot, turnId, source, said, answer: door.line });
+      return { turnId, text: door.line, answered: true };
+    }
+    // What the door found for the turn at work: whose draft that 「发」 answered; what a draft held that a message
+    // closed while the bot was still free.
+    const lateDrafts = heard?.closedDrafts?.length ? this.parkedAnswer(botId, heard.closedDrafts, parts || [said]) : {};
+    const doorNote = [door?.inboxNote, lateDrafts.hiddenNote, heard?.note].filter(Boolean).join('\n\n');
+    const toldByDoor = doorNote ? { kind: 'system', text: doorNote } : null;
     // It is stopped on an approval card and the human wrote something else instead of
     // answering it (1.5.40): the card closes as 已取消 and the message goes to that turn,
     // which follows it now - no answer in passing, the turn itself answers. While it is
@@ -2135,6 +2269,7 @@ export class AgentRuntime {
     const cut = stoppedOnCard && !this.approvals.pendingForTurn?.(busy.turnId)?.length && stopsStepWords(said) ? stoppedOnCard : null;
     if (cut) {
       const answer = this.cutStep(cut, said) ? STEP_CUT_ACK : STEP_READ_ACK;
+      if (toldByDoor) cut.inbox.push(toldByDoor);
       if (group?.id) await this.recordGroupMessage(group.id, { kind: 'user', from: 'user', text: said, turnId });
       else await this.record(bot.id, { kind: 'user', text: said, turnId, source });
       await this.sayInPassing({ bot, group, turnId, source, said, answer });
@@ -2142,6 +2277,7 @@ export class AgentRuntime {
     }
     if (stoppedOnCard && this.approvals.pendingForTurn?.(busy.turnId)?.length) {
       stoppedOnCard.inbox.push(said);
+      if (toldByDoor) stoppedOnCard.inbox.push(toldByDoor);
       stoppedOnCard.redirected = true;
       if (group?.id) await this.recordGroupMessage(group.id, { kind: 'user', from: 'user', text: said, turnId });
       else await this.record(bot.id, { kind: 'user', text: said, turnId, source });
@@ -2157,6 +2293,7 @@ export class AgentRuntime {
       if (group?.id) await this.recordGroupMessage(group.id, { kind: 'user', from: 'user', text: p, turnId });
       else await this.record(bot.id, { kind: 'user', text: p, turnId, source });
     }
+    if (toldByDoor && busy) this.active.get(busy.turnId)?.inbox.push(toldByDoor);
     const key = `aside:${group?.id ? `group:${group.id}` : `bot:${bot.id}`}:${busy?.turnId || ''}`;
     let waiting = null;
     for (const p of list) waiting = this.ackLater(key, p, (texts) => this.answerAside({ bot, busy, group, source, turnId, texts }));
@@ -2607,6 +2744,8 @@ export class AgentRuntime {
     hiddenNote = '',
     // 1.5.95: the human's go came with a click (「发到 X」 on a scheduled run's draft): why, in words - publishing asks no more in this chain.
     humanGo = '',
+    // 1.5.102: what the one door (humanSaid) made of the human's message, when the way in already took it there.
+    heard = null,
     // A new group's round of introductions (not a request from the human).
     kickoff = false,
     // The scheduled task this turn runs for (its cost is shown per task, 1.5.28).
@@ -2672,34 +2811,39 @@ export class AgentRuntime {
     // 「发布」): publishing and sending this piece of work need no card for the rest of the chain. Paying, deleting
     // and agreeing still ask every time; the chain ends with the work.
     if (humanGo) this.grantChain(turnChain, bot.id, { keys: ['go:publish', 'go:send'], label: String(humanGo).slice(0, 60) });
-    if (fromHuman && !groupContext && GO_WORDS.test(String(text || '').trim())) {
-      this.grantChain(turnChain, bot.id, { keys: ['go:publish', 'go:send'], label: `你在聊天里说了「${String(text).trim().slice(0, 20)}」` });
-    }
-    // 1.5.99: the human's own 「删掉重发」 is the yes for that deletion and that re-post - no card, no second ask.
-    const ordered = fromHuman && !groupContext ? saidOrders(text) : { del: false, repost: false };
-    if (ordered.del) this.grantChain(turnChain, bot.id, { keys: ['go:delete'], label: `你在聊天里说了「${String(text).trim().slice(0, 20)}」` });
-    if (ordered.repost) this.grantChain(turnChain, bot.id, { keys: ['go:publish', 'go:send'], label: `你在聊天里说了「${String(text).trim().slice(0, 20)}」` });
-    if (ordered.del || ordered.repost) hiddenNote = [hiddenNote, ordersNote(ordered)].filter(Boolean).join('\n\n');
-    // Said to one member, the work is often another member's (1.5.69; 11-25: 「发」 went to the coordinator, who
-    // passed it on as 「老板已回『发』」 - and 发布's tap on 「发布」 asked again): it counts for the bots that share a
-    // group with this one. Only the human's own words - what a bot passes on never does.
-    if (fromHuman && !groupContext) {
-      const mates = await this.groupMates(bot.id).catch(() => []);
-      this.noteHumanGo(text, [bot.id, ...mates]);
-      // 1.5.101: and the press on the one draft a group mate left on a card (this bot's own is answered where the
-      // message came in - then it is not also a mate's).
-      const answered = humanGo ? null : this.goAnswersDraft(text, mates, [bot.id]);
-      if (answered) {
-        this.goDrafts.delete(bot.id);
-        hiddenNote = [hiddenNote, await this.goDraftNoteFor(bot.id, answered)].filter(Boolean).join('\n\n');
-      }
+    // 1.5.102: the human's own words are read at the one door (humanSaid) - by the way in that took the message
+    // (`heard`), or here for a turn started without one. What they grant this chain (wordsGrant): 「发」 publishing
+    // and sending (1.5.68), 「删掉重发」 that deletion and that re-post (1.5.99); paying and agreeing still ask every
+    // time. Said to one member it counts for the bots that share a group with it (1.5.69), and it is the press on
+    // the one draft a mate left on a card (1.5.101). Only the human's own words - what a bot passes on never does.
+    if (heard || (fromHuman && !groupContext)) {
+      const door = heard || await this.humanSaid({ botId: bot.id, text, cards: humanGo ? false : 'mates' });
+      const w = parts?.length > 1 ? humanWordsOf(parts) : door.words;
+      const given = door.closedDrafts?.length ? this.parkedAnswer(bot.id, door.closedDrafts, parts || [door.words.text]) : {};
+      if (given.humanGo) this.grantChain(turnChain, bot.id, { keys: ['go:publish', 'go:send'], label: String(given.humanGo).slice(0, 60) });
+      // A 「发」 in a group answered this bot's draft and nobody has told it yet: it is told now.
+      const left = door.note || given.humanGo ? null : this.takeGoDraft(bot.id);
+      hiddenNote = [hiddenNote, given.hiddenNote, this.wordsGrant(turnChain, bot.id, w), door.note, left ? await this.goDraftNoteFor(bot.id, left) : ''].filter(Boolean).join('\n\n');
     }
     if (!fromHuman || groupContext) {
+      // 1.5.102: a 「发」 said after this turn began counts for it too (looked up when a step asks) - for the turns it
+      // would have counted for at their start, not for the human's own next message in this bot's chat.
+      (this.goStandsIn = this.goStandsIn || new Set()).add(turnChain);
       const go = this.humanGoFor(bot.id);
       if (go) this.grantChain(turnChain, bot.id, { keys: ['go:publish', 'go:send'], label: `你说了「${go.text}」` });
       // 1.5.101: whose draft that 「发」 answered - told once, to work that comes from the group, not to a scheduled run.
       const answered = routineId || kickoff || ALONE_SOURCES.has(source) ? null : this.takeGoDraft(bot.id);
       if (answered) hiddenNote = [hiddenNote, await this.goDraftNoteFor(bot.id, answered)].filter(Boolean).join('\n\n');
+      // 1.5.102: 「删掉重发」 said in a group, or to a group mate, stands for the work that comes out of it (half an
+      // hour) - not for a scheduled run.
+      const order = routineId || kickoff || ALONE_SOURCES.has(source) ? null : this.humanOrderFor(bot.id);
+      if (order) {
+        this.grantChain(turnChain, bot.id, { keys: ['go:delete'], label: `你说了「${order.text}」` });
+        if (!order.told) {
+          order.told = true;
+          hiddenNote = [hiddenNote, orderStandsNote(order)].filter(Boolean).join('\n\n');
+        }
+      }
     }
     // Not the human's turn while a question to them is open: it is told, and nothing that goes out is shown again.
     // 1.5.101: what waits is a post's draft on its card (draftCard) - that holds up nothing; the note below it says what waits.
@@ -2731,6 +2875,7 @@ export class AgentRuntime {
     this.releaseClaim(bot.id);
     this.active.set(turnId, { controller, botId: bot.id, task: String(text).slice(0, 400), startedAt: Date.now(), steps: 0, step: null, last: '', inbox: [], depth, group: Boolean(group?.id), groupId: group?.id || null, kickoff, unattended, from: fromBotId || null, working, source, groupRole: groupContext ? groupRole : null, chainId: turnChain });
     const live = this.active.get(turnId);
+    live.chain = turnChain; // 1.5.102: the human's words to a bot at work grant this chain at once (humanSaid)
     // Its row on a hand-off board waited (待开始) while the member finished something else: 进行中 now (1.5.65).
     this.rowStarted(turnId).catch(() => {});
 
@@ -2924,6 +3069,11 @@ export class AgentRuntime {
             messages.push({ role: 'user', content: `（系统，后台任务）${said.text}\n（这条用户没看到。用得上就接着用；不用单独告诉用户，最后的结果里提到就行。）` });
             continue;
           }
+          // 1.5.102: a note of the one door for this turn (whose draft a 「发」 answered).
+          if (said && typeof said === 'object' && said.kind === 'system') {
+            messages.push({ role: 'user', content: said.text });
+            continue;
+          }
           if (said && typeof said === 'object' && said.kind === 'direct') {
             messages.push({ role: 'user', content: `（用户刚在「${said.member}」的单聊里直接对它说：「${said.text}」。这是用户的意思，以它为准：后面安排「${said.member}」时不要和这句话冲突。）` });
             continue;
@@ -2932,11 +3082,10 @@ export class AgentRuntime {
             messages.push({ role: 'user', content: `（协调者「${said.from || '协调者'}」在你做这一项时转来新情况：）\n${said.note}\n（照这个调整：不再需要的部分就别做了，已经做好的文件留着；改了要求的按新的来。）` });
             continue;
           }
-          // 1.5.99: said while it works, in its own chat - the same yes as at the start of a turn.
-          const orderedNow = direct ? saidOrders(said) : { del: false, repost: false };
-          if (orderedNow.del) this.grantChain(turnChain, bot.id, { keys: ['go:delete'], label: `你在聊天里说了「${String(said).trim().slice(0, 20)}」` });
-          if (orderedNow.repost) this.grantChain(turnChain, bot.id, { keys: ['go:publish', 'go:send'], label: `你在聊天里说了「${String(said).trim().slice(0, 20)}」` });
-          if (orderedNow.del || orderedNow.repost) messages.push({ role: 'user', content: ordersNote(orderedNow) });
+          // 1.5.102: the human's words that reach a turn at work - in its own chat (1.5.99), a group or Feishu -
+          // grant what they grant at the start of one: 「发」, 「删掉重发」 (only the human's words come here as text).
+          const orderNow = this.wordsGrant(turnChain, bot.id, humanWords(said));
+          if (orderNow) messages.push({ role: 'user', content: orderNow });
           // Sent instead of answering an approval card (aside() closed it): this is what to do now.
           messages.push({ role: 'user', content: live.redirected === 'step'
             ? `（你在做上一步时，用户让你把它停下，并发来下面的消息；那一步已经被打断，没有做完。）\n${said}\n（按用户的话来。被打断的那一步除非这条消息要，否则不要原样再做；它做到一半留下的东西，先看一眼再决定。）`
@@ -4466,6 +4615,8 @@ export class AgentRuntime {
     if (!waiting) return false;
     // 「…断开了，要我让它重做吗？」 (1.5.67): only a plain yes or no answers it; anything else goes to the group as usual.
     if (waiting.cut && !redoAnswer(text)) return false;
+    // 1.5.102: the answer is the human's words like any other (a 「发」 here counted for nobody before).
+    await this.humanSaid({ group, text, cards: false });
     await this.recordGroupMessage(group.id, { kind: 'user', from: 'user', text: String(text) });
     await this.answerTask(group, plan, waiting, text);
     return true;
@@ -4488,6 +4639,8 @@ export class AgentRuntime {
       if (!group || !(group.members || []).some((m) => m.id === botId && !m.remote)) continue;
       const bot = await this.bots.getBot(botId).catch(() => null);
       const id = turnId || uid('turn');
+      // 1.5.102: the answer is the human's words like any other (a 「发」 here counted for nobody before).
+      await this.humanSaid({ botId, text: said, cards: false });
       const answer = `好，这是任务板上「${row.title}」在等你回答的事。我带着你的回答回到群「${group.name}」里接着做，进度在群里看。`;
       const ev = { botId, botName: bot?.name || botId, turnId: id, source, depth: 0, parentTurnId: null, unattended: false, aside: true };
       await this.record(botId, { kind: 'user', text: said, turnId: id, source });
@@ -4562,10 +4715,16 @@ export class AgentRuntime {
       // While it answers there, a new group message gets a quick status reply here and waits (see below).
       remoteKey = `remote_${id || uid('turn')}`;
       this.active?.set(remoteKey, { controller: new AbortController(), botId: member.id, remote: true, machine: member.remote.machine, memberName: member.name, task: String(text).slice(0, 300), startedAt: Date.now(), steps: 0, step: null, last: '', inbox: [], depth: 0, group: true, groupId: group.id, kickoff });
+      // 1.5.102: what the human said in the group since (「发」, 「先别发」, 「删掉重发」) goes with the hand-over - it
+      // stands for this member on its machine as it does for the members here (the one door there: `said`).
+      const afarKey = `${group.id}:${member.id}`;
+      const afar = this.saidAfar?.get(afarKey);
+      if (afar) this.saidAfar.delete(afarKey);
+      const saidThere = afar && !kickoff && Date.now() - afar.at < SAID_AFAR_MS ? afar.text : '';
       const r = await askPeerBot(peers, peer, {
         botId: member.remote.botId,
         text: prompt,
-        handoff: { depth: 1, chain: [`group:${group.id}`, member.remote.botId], budgetLeft: 4, from: { bot: `群「${group.name}」`, machine: this.machineName?.() || '' }, ...(kickoff ? { kickoff: true } : {}), ...(answered ? { answered: true } : {}) },
+        handoff: { depth: 1, chain: [`group:${group.id}`, member.remote.botId], budgetLeft: 4, from: { bot: `群「${group.name}」`, machine: this.machineName?.() || '' }, ...(kickoff ? { kickoff: true } : {}), ...(answered ? { answered: true } : {}), ...(saidThere ? { said: { text: saidThere, direct: false } } : {}) },
         workspaceDir: this.config.workspaceDir,
         // Files its answer names come back only as the result of work (1.5.67; 11-24: an introduction named
         // 口播稿.md and bank.md, and both were copied here) - never for a group's introductions; what was asked is `text`.
@@ -4839,8 +4998,12 @@ export class AgentRuntime {
     const grant = name === 'phone' && riskInfo.alwaysAsk ? phoneGrantFor(bot, riskInfo.app, riskInfo.phoneKind) : null;
     // The human said 「发」 for this work in the chat (1.5.68): a publish or send tap on the phone is that answer.
     const goKey = `go:${riskInfo.phoneKind}`;
+    // 1.5.102: also a 「发」 that came after this turn began and did not pass through it (said in the group while a
+    // member works, to a mate) - what stands for this bot is looked up when the step asks, not only at the start
+    // (goStandsIn: work from a group, a hand-over, a scheduled run - as at the start).
+    const goStands = name === 'phone' && riskInfo.alwaysAsk && ['publish', 'send'].includes(riskInfo.phoneKind) && this.goStandsIn?.has(ctx?.chainId) ? this.humanGoFor(bot.id) : null;
     const saidGo = name === 'phone' && riskInfo.alwaysAsk && ['publish', 'send'].includes(riskInfo.phoneKind) && this.chainCovers(ctx?.chainId, bot.id, [goKey])
-      ? this.chainGrants.get(ctx.chainId).keys.get(goKey) : '';
+      ? this.chainGrants.get(ctx.chainId).keys.get(goKey) : goStands ? `你说了「${goStands.text}」` : '';
     if (grant && verdict.decision !== DECISION.DENY) {
       verdict = { ...verdict, decision: DECISION.AUTO, reason: `你说过「${bot.name}」在「${grant.app}」上${PHONE_KIND_LABEL[grant.kind]}不用问你${grant.until ? '（今天）' : ''}` };
     } else if (saidGo && verdict.decision !== DECISION.DENY) {

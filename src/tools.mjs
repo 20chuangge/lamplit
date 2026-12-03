@@ -1355,6 +1355,7 @@ export function createRegistry(deps) {
         ref: { type: 'string', description: 'Element ref from browser_snapshot, e.g. "@e3".' },
         selector: { type: 'string', description: 'CSS selector, used when you have no ref.' },
         hover: { type: 'boolean', description: 'true = only rest the mouse on it, do not press: for a menu that opens on hover.' },
+        anyway: { type: 'boolean', description: 'true only after a click answered COVERED and you do mean to press what lies on top of the element.' },
       },
       additionalProperties: false,
     },

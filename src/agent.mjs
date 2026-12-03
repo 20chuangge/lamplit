@@ -659,11 +659,27 @@ const BOARD_OPEN = ['running', 'waiting'];
  * Narrow on purpose - 「发给我看看」「先别发」 are not it.
  */
 // 1.5.70 (11-25: 「必须发出去」 was not it, and the taps asked again): a word of urgency in front counts too.
-export const GO_WORDS = /^(?:(?:好的?|ok|行|可以|那就?|现在|直接|马上|立刻|必须|赶紧|赶快|快点?|就|继续|接着)[，,、 ]*){0,2}(?:发|发吧|发了吧|发出去吧?|发掉|发布吧?|发布出去|可以发(?:了|布)?|可以发布了|就这样发|按这个发|就发这个|排吧|排上|可以排了?|定时发吧?|提交吧?|提交定时)[。！!～~]*$/i;
+// 1.5.101 (12-03: 「发、」 was not it - a slip of the finger behind the word): a stray mark at the end counts; 「发送」 too.
+export const GO_WORDS = /^(?:(?:好的?|ok|行|可以|那就?|现在|直接|马上|立刻|必须|赶紧|赶快|快点?|就|继续|接着)[，,、 ]*){0,2}(?:发|发吧|发送吧?|发了吧|发出去吧?|发掉|发布吧?|发布出去|可以发(?:了|布)?|可以发布了|就这样发|按这个发|就发这个|排吧|排上|可以排了?|定时发吧?|提交吧?|提交定时)[。！!～~、，,.．\s]*$/i;
 
 /** The human takes a 「发」 back. */
 export const STOP_GO_WORDS = /别发|不发|先不发|不要发|暂停|取消|等一下|等等|停下|停一下|先停/;
 const HUMAN_GO_MS = 2 * 60 * 60 * 1000;
+/**
+ * 1.5.101: how long a turn waits before it asks the model again after an answer that never came - the request
+ * ran into its time limit, the line dropped, the provider was busy (12-02 23:04 and 12-03 20:02: a hand-off, and
+ * a post 55 steps in, ended on one request that got no answer in 120 s; nobody went on with them). Twice, then
+ * the turn stops as before. Not after a wrong key, an empty balance or a wrong model name: asking again changes
+ * nothing there. Not once part of the answer is on the screen: it would be written a second time. And only when
+ * there is something to lose or to learn: work is under way (a step was done), or the request hung for a while
+ * (MODEL_HUNG_MS) - a provider that cannot be reached at all at the first step is said at once (the client has
+ * tried it three times by then).
+ */
+const MODEL_AGAIN_MS = [3000, 15000];
+const MODEL_HUNG_MS = 20000;
+const MODEL_AGAIN_CODES = new Set(['UNREACHABLE', 'PROVIDER_DOWN', 'RATE_LIMIT']);
+/** How long the one who gives the work out is still told whose draft a 「发」 answered (1.5.101): the turn that reads it. */
+const GO_DRAFT_LEAD_MS = 10 * 60 * 1000;
 /**
  * 1.5.99: what the human's own short message orders - a deletion, a re-post. 12-03: 「删掉重发」 was said once, then
  * a card asked before the page's Delete, and the bot stopped again to ask before pressing Post. The order is the
@@ -811,7 +827,7 @@ export function todayLine(timeZone = '', at = new Date()) {
   const read = (tz) => Object.fromEntries(new Intl.DateTimeFormat('en-CA', { ...(tz ? { timeZone: tz } : {}), year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(at).map((p) => [p.type, p.value]));
   try { parts = read(timeZone); } catch { parts = read(''); }
   const day = (n) => { const d = new Date(Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day) + n)); return `${d.toISOString().slice(0, 10)} ${WEEKDAYS[d.getUTCDay()]}`; };
-  return `Today is ${day(0)}${timeZone ? ` (${timeZone})` : ''}; 明天 = ${day(1)}, 后天 = ${day(2)}. A day the human names (今天, 明天, 后天, 周五, 下周一) is counted from today - never from the dates of earlier work in the history. For the time of day, look it up.`;
+  return `Today is ${day(0)}${timeZone ? ` (${timeZone})` : ''}; 明天 = ${day(1)}, 后天 = ${day(2)}. A day the human names (今天, 明天, 后天, 周五, 下周一) is counted from today - never from the dates of earlier work in the history. The time of day comes with each message: go by that, not by the machine's date command (its clock may be in another timezone).`;
 }
 
 /** Words of a request, whatever mark ends the line: can you, please, change this to that, do not. */
@@ -1135,6 +1151,91 @@ export function parkedDraftGoText(args = {}) {
   const more = [list(args.topics).length ? `话题：${list(args.topics).join('、')}` : '', list(args.files).length ? `带上这些文件：${list(args.files).join('、')}` : ''].filter(Boolean).join('\n');
   return `发。定时任务给我看的这份草稿我同意了，照原文发${where ? `到「${where}」` : '出去'}，一字不改，不用再给我看：\n\n${body}${more ? `\n\n${more}` : ''}`;
 }
+/** What a card of a scheduled run's draft held, as the send button would send it (1.5.101). */
+export function parkedArgs(record = {}) {
+  let args = {};
+  try { args = typeof record.args === 'string' ? JSON.parse(record.args || '{}') : { ...(record.args || {}) }; } catch { /* cut by a crash */ }
+  return { channel: args.channel || record.draft?.channel || '', title: args.title, body: args.body ?? args.text, topics: args.topics, files: args.files };
+}
+const clockIn = (at, timeZone = '') => {
+  const opts = { hour: '2-digit', minute: '2-digit', hour12: false };
+  try { return new Intl.DateTimeFormat('zh-CN', { ...opts, ...(timeZone ? { timeZone } : {}) }).format(new Date(at)); } catch { return new Intl.DateTimeFormat('zh-CN', opts).format(new Date(at)); }
+};
+const draftText = (args = {}) => {
+  const list = (v) => (Array.isArray(v) ? v.map(String).filter(Boolean) : []);
+  const body = [String(args.title || '').trim(), String(args.body || '').trim()].filter(Boolean).join('\n\n');
+  const more = [list(args.topics).length ? `话题：${list(args.topics).join('、')}` : '', list(args.files).length ? `带上这些文件：${list(args.files).join('、')}` : ''].filter(Boolean).join('\n');
+  return `${body}${more ? `\n\n${more}` : ''}`;
+};
+/**
+ * 1.5.101 (12-03: the 08:30 draft waited on its card; the human typed 「发、」 instead of pressing the card; the card
+ * closed, the bot was not given its text, took another draft from a file and showed a second card - the morning
+ * post never went out). One such card and the whole message a go: that is the press on its send button.
+ */
+export function parkedGoNote(args = {}) {
+  const where = String(args.channel || '').trim();
+  return `（系统）他这句话答的是你的定时任务留下的那张草稿卡片：原文他在卡片上看过了，卡片已经收起。这就是同意：照下面的原文发${where ? `到「${where}」` : '出去'}，一字不改，不用再给他看，也不要换成别的草稿：\n\n${draftText(args)}`;
+}
+/** Other words while such cards waited: the turn reads what they held (the cards are closed). */
+export function parkedSaidNote(drafts = [], timeZone = '') {
+  const each = drafts.map((d, i) => `${drafts.length > 1 ? `【${i + 1}】` : ''}${clockIn(d.at, timeZone)} 写的${d.args.channel ? `，发到「${String(d.args.channel).trim()}」` : ''}：\n${draftText(d.args)}`).join('\n\n');
+  return `（系统）他发这条消息的时候，你的定时任务留下的${drafts.length > 1 ? ` ${drafts.length} 张` : ''}草稿卡片还在等他点；卡片现在收起了，上面的按钮不能再用。卡片上的原文：\n\n${each}\n\n他这句话如果说的是${drafts.length > 1 ? '其中哪一份' : '这份'}草稿（发、不发、改哪里），就按这份原文来办，不要另找一份别的；要发出去的字和原文不一样，照常先给他看。${drafts.length > 1 ? '分不清他说的是哪一份，就问他一句。' : ''}和草稿无关，就照他说的做。`;
+}
+/** A run the human did not start, while such cards wait: it does its own work beside them. */
+export function parkedWaitingNote(drafts = [], timeZone = '') {
+  const cut = (s) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > 120 ? `${t.slice(0, 120)}…` : t; };
+  const each = drafts.slice(0, 6).map((d) => `- ${clockIn(d.at, timeZone)}${d.args.channel ? ` 发到「${String(d.args.channel).trim()}」` : ''}：${cut([d.args.title, d.args.body].filter(Boolean).join(' '))}`).join('\n');
+  return `（系统）你之前的定时任务留下 ${drafts.length} 张草稿卡片，他还没点（他点了发送就照卡片原文发，不用你管）：\n${each}\n这不耽误这一轮：照常做这一轮的事，该给他看草稿就给这一轮自己的草稿，内容不要和上面的重复；不要因为前面的没点就跳过这一轮，也不要替他把前面那几张发出去。`;
+}
+/**
+ * 1.5.101: 「发」 said in a group, or to a bot that shares one, answered the one draft that waited on a card
+ * (goAnswersDraft). `mine`: said to the bot that wrote it; otherwise to the one who gives the work out.
+ */
+export function goDraftNote(d = {}, { mine = true, ownerName = '' } = {}) {
+  const args = d.args || {};
+  const where = String(args.channel || '').trim();
+  if (mine) return `（系统）他回了「${d.said || '发'}」，答的是你留在卡片上的那份草稿：原文他在卡片上看过了，卡片已经收起，算他点过发送。这就是同意：照下面的原文发${where ? `到「${where}」` : '出去'}，一字不改，不用再给他看（不要再做预览、不要再出草稿卡片），也不要换成别的草稿：\n\n${draftText(args)}`;
+  const title = String(args.title || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const what = [where ? `发到「${where}」` : '', title ? `《${title}》` : ''].filter(Boolean).join('，');
+  return `（系统）他这句「${d.said || '发'}」答的是「${ownerName}」留在卡片上的那份草稿${what ? `（${what}）` : ''}：原文他在卡片上看过了，卡片已经收起，算他点过发送。把这件事交给「${ownerName}」照那份原文发就行；不要让它再做预览、再出草稿卡片，也不要让他再确认一次。`;
+}
+/** The same 「发」 while several drafts waited: which one is not said - nothing closed, they are asked to pick. */
+export function goDraftPickNote(said = '发', n = 2, owners = []) {
+  return `（系统）他回了「${said}」，可是有 ${n} 份草稿在卡片上等他${owners.length ? `（${owners.map((o) => `「${o}」`).join('、')}写的）` : ''}，看不出说的是哪一份：不要替他挑，也不要再出新的草稿卡片；用一句话请他点要发的那张卡片上的发送按钮，或者说是哪一份。`;
+}
+/** What a scheduled run that stopped on a post's draft says where its work is watched (a group, its status line). */
+export const PARKED_DRAFT_LINE = '草稿写好了，放在卡片上等你看：点发送就照原文发出去，回一句「发」也行。';
+/** Several such cards and only 「发」: which one is not said - one line, no model call, the cards stay. */
+export const parkedPickLine = (n) => `有 ${n} 份定时任务写的草稿在等你，我不知道你说的是哪一份：点要发的那张卡片上的发送按钮就行，每张各发各的；不想发的点「不发了」。`;
+/**
+ * The time of day, said with a message (1.5.101; 12-03: asked 「发」 at 15:12, a bot on a server in another timezone
+ * read 07:12 from date, wrote 「已发 07:17」 into its notes and named the wrong next run). Not in the system prompt:
+ * that would change every minute.
+ */
+/**
+ * The machine's own clock, said when it shows another hour than the human's (1.5.101): its browser shows and takes
+ * times by that one. 12-03: asked for 「定时 20:00」, a page's time picker on a server abroad took 20:00 as the
+ * server's - 04:00 the next morning for the human; the post was deleted and uploaded once more.
+ */
+export function machineClockNote(timeZone = '', at = new Date()) {
+  if (!timeZone) return '';
+  const opts = { month: '2-digit', day: '2-digit', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false };
+  try {
+    const theirs = new Intl.DateTimeFormat('zh-CN', { ...opts, timeZone }).format(at);
+    const here = new Intl.DateTimeFormat('zh-CN', opts).format(at);
+    if (here === theirs) return '';
+    const hereZone = new Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    return `这台机器和它的浏览器用的是另一个钟${hereZone ? `（${hereZone}）` : ''}，那边现在是 ${here}：网页上显示的时间、要你填的时间（定时发布之类）按的是机器的钟，他说的时间是他自己的，填之前先换算，填完照页面显示的再核对一遍。`;
+  } catch { return ''; }
+}
+export function nowNote(timeZone = '', at = new Date()) {
+  const opts = { month: '2-digit', day: '2-digit', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false };
+  let when = '';
+  let zone = timeZone;
+  try { when = new Intl.DateTimeFormat('zh-CN', { ...opts, ...(zone ? { timeZone: zone } : {}) }).format(at); } catch { zone = ''; when = new Intl.DateTimeFormat('zh-CN', opts).format(at); }
+  if (!zone) return `（现在是 ${when}，按这台机器的时钟。）`;
+  return `（现在是 ${when}（${zone}）。要用到时间就以这个为准，不要用机器上的 date 命令：这台机器的时钟可能在别的时区。${machineClockNote(zone, at)}）`;
+}
 export const STEP_CUT_ACK = '好，手上这一步停了，我按你说的来。';
 export const STEP_READ_ACK = '好，我按你说的来。';
 export const BUSY_ACK_AGAIN = '也收到了，和上一条一起看。';
@@ -1344,6 +1445,92 @@ export class AgentRuntime {
     const g = this.humanGo.get(botId);
     if (g && now - g.at > HUMAN_GO_MS) { this.humanGo.delete(botId); return null; }
     return g || null;
+  }
+
+  /**
+   * 1.5.101: the human's 「发」, said in a group or to a bot that shares one, while exactly one draft of the bots it
+   * reaches waits on a card a scheduled run left (12-03: 「发」 in the group, and the member showed the same post
+   * on a second card): it is the press on that card's send button. The card closes, the post counts as seen and
+   * passed - the same text shows no second card -, and its bot and those in `tell` are told once. Several
+   * waiting: nothing closes, `tell` hears that it is not said which. Only the human's own words reach here.
+   */
+  goAnswersDraft(text, botIds = [], tell = []) {
+    const said = String(text || '').trim();
+    if (!GO_WORDS.test(said)) return null;
+    const waiting = [];
+    for (const id of new Set((botIds || []).filter(Boolean))) for (const d of this.parkedDrafts(id)) waiting.push({ botId: id, ...d });
+    if (!waiting.length) return null;
+    this.goDrafts = this.goDrafts || new Map();
+    const at = Date.now();
+    const word = said.slice(0, 20);
+    const hear = [...new Set((tell || []).filter(Boolean))];
+    if (waiting.length > 1) {
+      const found = { at, said: word, several: waiting.length, owners: [...new Set(waiting.map((w) => w.botId))] };
+      for (const id of hear) this.goDrafts.set(id, found);
+      return found;
+    }
+    const one = waiting[0];
+    const closed = this.approvals?.decide?.(one.id, 'rerun', `你回了「${word}」`, 'human');
+    if (!closed || closed.error) return null;
+    this.bus.emit({ type: 'approval.decided', approvalId: one.id, botId: one.botId, turnId: closed.turnId, status: closed.status, note: closed.note, late: true });
+    this.humanSpoke(one.botId);
+    this.postDecisions = this.postDecisions || new Map();
+    this.postDecisions.set(postKey(one.botId, one.args), { at, decision: 'approved', args: { ...one.args } });
+    const found = { at, said: word, owner: one.botId, args: one.args };
+    for (const id of new Set([one.botId, ...hear])) this.goDrafts.set(id, found);
+    return found;
+  }
+
+  /**
+   * What goAnswersDraft left for this bot, once: its own draft for two hours (like the go itself); another's only
+   * for the turn that reads the message (ten minutes) - and not any more once the draft's bot was told.
+   */
+  takeGoDraft(botId, now = Date.now()) {
+    const d = this.goDrafts?.get(botId);
+    if (!d) return null;
+    this.goDrafts.delete(botId);
+    const mine = d.owner === botId;
+    if (now - d.at > (mine ? HUMAN_GO_MS : GO_DRAFT_LEAD_MS)) return null;
+    if (mine) for (const [k, v] of this.goDrafts) if (v === d) this.goDrafts.delete(k);
+    return d;
+  }
+
+  /**
+   * 1.5.101: a message from a channel that puts its own note behind the human's words (Feishu) - what the app's own
+   * route does with those words, so a 「发」 typed there is the same 「发」. -> { line }: several drafts wait and it
+   * is not said which (say this, start nothing); otherwise what the turn is given ({ hiddenNote, humanGo } or {}).
+   */
+  async saidFromChannel(botId, said, where = '飞书') {
+    const words = String(said || '').trim();
+    const go = GO_WORDS.test(words);
+    const drafts = this.parkedDrafts(botId);
+    if (drafts.length > 1 && go) return { line: parkedPickLine(drafts.length) };
+    const closed = [];
+    for (const d of drafts) {
+      const rec = this.approvals?.decide?.(d.id, 'dismiss', NEW_MESSAGE_NOTE, 'system');
+      if (!rec || rec.error) continue;
+      closed.push(rec);
+      this.bus.emit({ type: 'approval.decided', approvalId: rec.id, botId, turnId: rec.turnId, status: rec.status, note: rec.note, late: true });
+    }
+    const given = closed.length ? this.parkedAnswer(botId, closed, [words]) : {};
+    if (!go) return given;
+    const mates = await this.groupMates(botId).catch(() => []);
+    this.noteHumanGo(words, [botId, ...mates]);
+    const label = `你在${where}里回了「${words.slice(0, 20)}」`;
+    if (given.humanGo) return given;
+    const answered = this.goAnswersDraft(words, mates, [botId]);
+    if (answered) this.goDrafts.delete(botId);
+    const note = answered ? await this.goDraftNoteFor(botId, answered) : '';
+    const hiddenNote = [given.hiddenNote, note].filter(Boolean).join('\n\n');
+    return { ...(hiddenNote ? { hiddenNote } : {}), humanGo: label };
+  }
+
+  async goDraftNoteFor(botId, d) {
+    if (!d) return '';
+    const nameOf = async (id) => (await this.bots.getBot(id).catch(() => null))?.name || id;
+    if (d.several) return goDraftPickNote(d.said, d.several, await Promise.all((d.owners || []).map(nameOf)));
+    const mine = d.owner === botId;
+    return goDraftNote(d, { mine, ownerName: mine ? '' : await nameOf(d.owner) });
   }
 
   /**
@@ -1639,6 +1826,8 @@ export class AgentRuntime {
     if (fromHuman && !wasHeld) for (const m of group.members || []) if (!m.remote) this.humanSpoke?.(m.id);
     // 「发」 said in the group counts for its members (1.5.69), 「先别发」 takes it back.
     if (fromHuman && !wasHeld) this.noteHumanGo(text, (group.members || []).filter((m) => !m.remote).map((m) => m.id || m));
+    // 1.5.101: and it is the press on the one draft a member left on a card.
+    if (fromHuman && !wasHeld) this.goAnswersDraft(text, (group.members || []).filter((m) => !m.remote).map((m) => m.id || m), [group.coordinatorId]);
     if (fromHuman) this.wakeRuns?.delete(group.id);
     // The board runs (1.5.64; 11-23: cover 5 went to 发布, 画师 kept making it for 10 minutes):
     // the coordinator hears it and may stop or redirect a step - not whichever member is busy.
@@ -1859,6 +2048,35 @@ export class AgentRuntime {
     this.postDecisions = this.postDecisions || new Map();
     this.postDecisions.set(postKey(botId, args), { at: Date.now(), decision: 'approved', args: { ...args } });
     return this.runTurn({ botId, text: parkedDraftGoText(args), source: 'chat', humanGo: '你看过草稿并点了发送' });
+  }
+
+  /**
+   * 1.5.101: the human's message closed the draft card(s) scheduled runs of this bot left (`closed`: those records).
+   * -> what the turn that reads the message is given. One card and the whole message a go (「发」): the press on its
+   * send button - the text goes out as it stood, with no second card. Anything else: the turn reads what they held.
+   */
+  parkedAnswer(botId, closed = [], parts = [], alsoNote = '') {
+    const join = (note) => [alsoNote, note].filter(Boolean).join('\n\n');
+    const drafts = (closed || []).filter((c) => c?.draft?.kind === 'post').map((c) => ({ at: c.createdAt, args: parkedArgs(c) })).filter((d) => String(d.args.body || '').trim())
+      .sort((a, b) => (String(a.at) < String(b.at) ? -1 : 1));
+    if (!drafts.length) return alsoNote ? { hiddenNote: alsoNote } : {};
+    const said = Array.isArray(parts) && parts.length === 1 ? String(parts[0]).trim() : '';
+    if (drafts.length === 1 && said && GO_WORDS.test(said)) {
+      this.postDecisions = this.postDecisions || new Map();
+      this.postDecisions.set(postKey(botId, drafts[0].args), { at: Date.now(), decision: 'approved', args: { ...drafts[0].args } });
+      return { hiddenNote: join(parkedGoNote(drafts[0].args)), humanGo: `你回了「${said.slice(0, 20)}」，答的是那张草稿卡片` };
+    }
+    return { hiddenNote: join(parkedSaidNote(drafts, this.appTimeZone())) };
+  }
+
+  /** The human's message and one line back, with no model call and no turn of work (1.5.101). */
+  async sayOnce({ botId, turnId: providedTurnId = null, said, answer, source = 'chat' }) {
+    const bot = await this.bots.getBot(botId);
+    if (!bot) throw httpError(404, 'BOT_NOT_FOUND', `no bot with id "${botId}"`);
+    const turnId = providedTurnId || uid('turn');
+    await this.record(bot.id, { kind: 'user', text: String(said), turnId, source });
+    await this.sayInPassing({ bot, turnId, source, said: String(said), answer });
+    return { turnId, text: answer };
   }
 
   /** The step a running turn is in is cut short and the turn reads `said` now (1.5.93). -> was a step running */
@@ -2092,10 +2310,26 @@ export class AgentRuntime {
     ];
   }
 
-  /** The app's timezone (settings, then config); '' = this machine's. */
+  /**
+   * The app's timezone (settings, then config); '' = this machine's. 1.5.101: not set, it is the one the human's
+   * scheduled tasks run in (the most of them) - on a server abroad nobody had set it, and the tasks ran at 08:30
+   * their time by a clock the prompt did not know.
+   */
   appTimeZone() {
     const app = this.getApp?.();
-    return String(app?.settings?.timezone || app?.config?.timezone || '');
+    const set = String(app?.settings?.timezone || app?.config?.timezone || '');
+    if (set) return set;
+    const count = new Map();
+    try { for (const r of app?.routines?.list?.() || []) if (r?.timezone && r.timezone !== 'UTC') count.set(r.timezone, (count.get(r.timezone) || 0) + 1); } catch { /* no tasks to go by */ }
+    return [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+  }
+
+  /** The drafts scheduled runs of this bot left on cards that still wait (1.5.101). */
+  parkedDrafts(botId) {
+    let list = [];
+    try { list = this.approvals?.list?.({ status: 'awaiting_human', botId }) || []; } catch { list = []; }
+    return list.filter((r) => r?.draft?.kind === 'post').map((r) => ({ id: r.id, at: r.createdAt, args: parkedArgs(r) })).filter((d) => String(d.args.body || '').trim())
+      .sort((a, b) => (String(a.at) < String(b.at) ? -1 : 1));
   }
 
   async buildSystemPrompt(bot, { unattended, group = null, groupRole = 'coordinator', depth = 0, task = null }) {
@@ -2452,14 +2686,29 @@ export class AgentRuntime {
     if (fromHuman && !groupContext) {
       const mates = await this.groupMates(bot.id).catch(() => []);
       this.noteHumanGo(text, [bot.id, ...mates]);
+      // 1.5.101: and the press on the one draft a group mate left on a card (this bot's own is answered where the
+      // message came in - then it is not also a mate's).
+      const answered = humanGo ? null : this.goAnswersDraft(text, mates, [bot.id]);
+      if (answered) {
+        this.goDrafts.delete(bot.id);
+        hiddenNote = [hiddenNote, await this.goDraftNoteFor(bot.id, answered)].filter(Boolean).join('\n\n');
+      }
     }
     if (!fromHuman || groupContext) {
       const go = this.humanGoFor(bot.id);
       if (go) this.grantChain(turnChain, bot.id, { keys: ['go:publish', 'go:send'], label: `你说了「${go.text}」` });
+      // 1.5.101: whose draft that 「发」 answered - told once, to work that comes from the group, not to a scheduled run.
+      const answered = routineId || kickoff || ALONE_SOURCES.has(source) ? null : this.takeGoDraft(bot.id);
+      if (answered) hiddenNote = [hiddenNote, await this.goDraftNoteFor(bot.id, answered)].filter(Boolean).join('\n\n');
     }
     // Not the human's turn while a question to them is open: it is told, and nothing that goes out is shown again.
-    const pending = working && !fromHuman ? this.pendingFor(bot.id) : null;
+    // 1.5.101: what waits is a post's draft on its card (draftCard) - that holds up nothing; the note below it says what waits.
+    const pendingAny = working && !fromHuman ? this.pendingFor(bot.id) : null;
+    const pending = pendingAny && !pendingAny.draftCard ? pendingAny : null;
     if (pending) hiddenNote = [hiddenNote, pendingNote(pending)].filter(Boolean).join('\n\n');
+    // 1.5.101: drafts its scheduled runs left still wait on their cards - told, so this run does its own work beside them.
+    const draftsWaiting = working && !fromHuman ? this.parkedDrafts(bot.id) : [];
+    if (draftsWaiting.length) hiddenNote = [hiddenNote, parkedWaitingNote(draftsWaiting, this.appTimeZone())].filter(Boolean).join('\n\n');
     if (working && !fromHuman && fromBotId) hiddenNote = [hiddenNote, HUMAN_FIRST_NOTE].filter(Boolean).join('\n\n');
     // Background jobs that finished after it had moved on (1.5.67): it knows, the human was not told each one.
     if (working) {
@@ -2596,7 +2845,7 @@ export class AgentRuntime {
       const messages = [
         { role: 'system', content: systemPrompt },
         ...history,
-        { role: 'user', content: String(text) + (hiddenNote ? `\n\n${hiddenNote}` : '') + lowBalanceNote(this, { unattended, depth, fromBotId })
+        { role: 'user', content: String(text) + (hiddenNote ? `\n\n${hiddenNote}` : '') + (routineId || kickoff ? '' : `\n\n${nowNote(this.appTimeZone())}`) + lowBalanceNote(this, { unattended, depth, fromBotId })
           + (stoppedByHuman ? '\n\n（系统：你手上的任务已经按用户的话停止了，不会再自动接着做。用一句话确认已经停下，说清做到了哪一步、留下了什么；不要再调用工具。）' : '') },
       ];
 
@@ -2732,6 +2981,8 @@ export class AgentRuntime {
         trimOldToolOutputs(messages);
 
         let response;
+        for (let again = 0; !response; again += 1) {
+        const askedAt = Date.now();
         try {
           response = await turnModel.complete(messages, {
             tools: [...this.registry.schemasFor(bot), ...groupToolSchemas(boardTools)],
@@ -2747,6 +2998,20 @@ export class AgentRuntime {
             summary = 'Turn cancelled.';
             break;
           }
+          // 1.5.101: no answer came - asked again a little later (see MODEL_AGAIN_MS).
+          const waits = this.modelAgainMs ?? MODEL_AGAIN_MS;
+          const worthIt = steps > 0 || Date.now() - askedAt >= (this.modelHungMs ?? MODEL_HUNG_MS);
+          if (again < waits.length && deltaOffset === 0 && MODEL_AGAIN_CODES.has(explainModelError(err).code) && worthIt && Date.now() + waits[again] < deadline) {
+            console.error(`[agent] model gave no answer (${bot.id}), asking again in ${waits[again]} ms: ${String(err.message).slice(0, 200)}`);
+            await new Promise((resolve) => {
+              const timer = setTimeout(resolve, waits[again]);
+              controller.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
+            });
+            if (!controller.signal.aborted) continue;
+            status = 'cancelled';
+            summary = 'Turn cancelled.';
+            break;
+          }
           status = 'failed';
           // Said so the human knows what to do (1.5.30); the provider's words go to the log.
           summary = `模型出错了：${explainModelError(err).text}`;
@@ -2756,6 +3021,8 @@ export class AgentRuntime {
           this.bus.emit({ type: 'error', ...baseEvent, message: summary });
           break;
         }
+        }
+        if (!response) break;
 
         // Cost accounting is a side ledger: a write failure must not fail a turn.
         noteUsage(
@@ -3111,9 +3378,13 @@ export class AgentRuntime {
       } else if (![...this.active.values()].some((i) => i.chainId === turnChain)) this.endChain(turnChain);
       // It stopped on a question only the human can answer (1.5.65): the next job for it, before they answer, knows.
       const askedHuman = waitingFor || live.waitingFor || (status === 'needs_approval' ? 'approval' : '');
+      // 1.5.101: a post's draft left on its card is not such a question - one press on the card sends it as it stands
+      // and nothing else waits on it (12-03: the 08:30 draft was not pressed, and the 11:30 and 14:30 runs were told
+      // 「不要再弹一次」 and made no card: one unseen card, no post all day).
+      const draftOnCard = status === 'needs_approval' && pausedPost && !waitingFor && !live.waitingFor;
       if (working && askedHuman && status !== 'cancelled') {
         this.pendingHuman = this.pendingHuman || new Map();
-        this.pendingHuman.set(bot.id, { kind: askedHuman, text: live.waitingText || summary || '', tool: pausedTool ? toolLabel(pausedTool) : '', turnId, at: Date.now() });
+        this.pendingHuman.set(bot.id, { kind: askedHuman, text: live.waitingText || summary || '', tool: pausedTool ? toolLabel(pausedTool) : '', turnId, at: Date.now(), ...(draftOnCard ? { draftCard: true } : {}) });
       }
       this.wakeBot(bot.id);
       // Stopped before the work was done: kept for a 「继续」 (1.5.50, S1); done: forgotten.
@@ -4671,7 +4942,20 @@ export class AgentRuntime {
     // published; the collaboration eval (s2): asked about the CV, then applied twice before any answer.
     // Looked up at the step, not at the turn's start: a question asked earlier in this very turn counts too, and the
     // human's answer (a word into the turn, a new message) lifts it. Any send: a draft, or one with no draft to show.
-    const openQuestion = (draft || sendsWithoutDraft) && verdict.decision !== DECISION.DENY ? this.pendingFor(bot.id) : null;
+    const openAny = (draft || sendsWithoutDraft) && verdict.decision !== DECISION.DENY ? this.pendingFor(bot.id) : null;
+    // 1.5.101: a post's draft on its card is not such a question (12-03: it held back the next two runs' own drafts).
+    const openQuestion = openAny && !openAny.draftCard ? openAny : null;
+    // The very same post that already waits on such a card is not put on a second one.
+    const sameWaiting = draft?.kind === 'post' && verdict.decision !== DECISION.DENY
+      ? this.parkedDrafts(bot.id).find((d) => postKey(bot.id, d.args) === postKey(bot.id, { channel: draft.channel, title: args?.title, body: args?.text ?? args?.body })) : null;
+    if (sameWaiting && !openQuestion) {
+      const result = { error: { code: 'ALREADY_ON_A_CARD', message: 'not shown again: this same post already waits on a card an earlier scheduled run left - the human sends it with one press there. Do not show it a second time; go on with what else this turn has to do, or end the turn saying it waits on that card.' } };
+      this.bus.emit({ type: 'tool.call', ...baseEvent, callId: call.id, name, args, risk: 'HIGH', decision: DECISION.DENY, reason: '同一篇已经在卡片上等你' });
+      this.pushToolResult(messages, call, result);
+      this.bus.emit({ type: 'tool.result', ...baseEvent, callId: call.id, name, ok: false, denied: true, result });
+      await this.record(bot.id, { kind: 'tool', name, args, ok: false, denied: true, reason: 'same_post_waiting', output: result, turnId });
+      return { notRun: true };
+    }
     if (openQuestion) {
       const p = openQuestion;
       const result = { error: { code: 'HUMAN_DECISION_PENDING', message: `not shown: you asked the human something and they have not answered yet (「${String(p.text || '').slice(0, 200)}」). Nothing goes out before they answer - not this post either. Finish this turn: tell whoever handed you this job that it waits for the human's answer.` } };
@@ -4932,7 +5216,7 @@ export class AgentRuntime {
         });
         return {
           termination: 'needs_approval',
-          summary: `已暂停：「${toolLabel(name)}」这一步需要你点头（${verdict.risk === 'HIGH' ? '高' : '中'}风险）。`,
+          summary: draft?.kind === 'post' ? PARKED_DRAFT_LINE : `已暂停：「${toolLabel(name)}」这一步需要你点头（${verdict.risk === 'HIGH' ? '高' : '中'}风险）。`,
           pausedTool: name,
           pausedPost: draft?.kind === 'post',
         };

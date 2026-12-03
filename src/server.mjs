@@ -70,7 +70,7 @@ import { ApprovalQueue, effectivePolicy, APPROVAL_LEVELS, phraseToPattern, inval
 import { readUsageRecords, recentRecords, summarizeUsage, readUsageSettings, saveUsageSettings, readUsageAlert, localDay, forgetSpent, knownPrice, spendRate, fixHandPrices, noteUsage, noteBalance, balancePace } from './usage.mjs';
 import { normalizeRule } from './rules.mjs';
 import { RoutineStore } from './routines.mjs';
-import { AgentRuntime, recoverInterruptedTurns, joinParts } from './agent.mjs';
+import { AgentRuntime, recoverInterruptedTurns, joinParts, GO_WORDS, parkedPickLine, machineClockNote } from './agent.mjs';
 import { applyEdits as applyDraftEdits, cleanEdits as cleanDraftEdits } from './drafts.mjs';
 import * as memory from './memory.mjs';
 import * as skills from './skills.mjs';
@@ -3798,10 +3798,19 @@ route('POST', /^\/api\/bots\/(?<id>[^/]+)\/message$/, async (_req, res, { params
       .catch((err) => state.bus.emit({ type: 'error', botId: bot.id, turnId, message: err.message }));
     return { turnId, botId: bot.id, aside: true };
   }
+  // 1.5.101: several drafts of its scheduled runs wait on their cards and the message is only 「发」 - which one is
+  // not said. Nothing closes; one line says to press the card to send. (One such card: the message answers it, below.)
+  const draftsWaiting = !h && body?.voiceCall !== true ? (state.runtime.parkedDrafts?.(bot.id) || []) : [];
+  if (draftsWaiting.length > 1 && GO_WORDS.test(text)) {
+    await state.runtime.sayOnce({ botId: bot.id, turnId, said: text, answer: parkedPickLine(draftsWaiting.length) });
+    return { turnId, botId: bot.id, aside: true };
+  }
   // The human moved on (1.5.40): a card of this bot that no turn waits on any more
   // (left by a restart) closes, like the card of a turn their new message reaches.
+  const closedDrafts = []; // 1.5.101: the drafts of scheduled runs this message closed - the turn is given what they held
   for (const card of (!h && state.approvals.cancelOrphans?.(bot.id)) || []) {
     state.bus.emit({ type: 'approval.resolved', botId: bot.id, botName: bot.name, turnId: card.turnId, approvalId: card.id, tool: card.toolName, decision: card.status, note: card.note });
+    if (card.status === 'dismissed' && card.draft?.kind === 'post') closedDrafts.push(card);
   }
   const start = (parts, id) => {
     // Work came in while these were held (a hand-off, a routine; 1.5.65): they go to that turn, not beside it.
@@ -3820,6 +3829,8 @@ route('POST', /^\/api\/bots\/(?<id>[^/]+)\/message$/, async (_req, res, { params
       ...(h?.kickoff === true ? { kickoff: true } : {}),
       // Said in a voice call (1.5.22): the bot knows it is spoken to and answers for the ear.
       ...(body?.voiceCall === true && !h ? { hiddenNote: VOICE_CALL_NOTE } : {}),
+      // 1.5.101: a typed 「发」 to the one draft that waited is the press on its send button; other words read what it held.
+      ...(closedDrafts.length ? state.runtime.parkedAnswer(bot.id, closedDrafts, parts, body?.voiceCall === true ? VOICE_CALL_NOTE : '') : {}),
     })
     .catch((err) => {
       state.bus.emit({ type: 'error', botId: bot.id, turnId: id, message: err.message });
@@ -5033,7 +5044,7 @@ export function routineSlotNote(routine, now = new Date()) {
   try {
     const zone = routine?.timezone || undefined;
     const at = new Intl.DateTimeFormat('zh-CN', { timeZone: zone, month: '2-digit', day: '2-digit', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(now);
-    return `（这是定时任务${routine?.name ? `「${routine.name}」` : ''}在 ${at}${zone ? `（${zone}）` : ''} 的这一轮。要按时间点决定做什么时以这个时间为准，不要用机器上的 date 命令：这台机器的时钟可能在别的时区。）`;
+    return `（这是定时任务${routine?.name ? `「${routine.name}」` : ''}在 ${at}${zone ? `（${zone}）` : ''} 的这一轮。要按时间点决定做什么时以这个时间为准，不要用机器上的 date 命令：这台机器的时钟可能在别的时区。${machineClockNote(zone || '', now)}）`;
   } catch { return ''; }
 }
 

@@ -981,9 +981,48 @@ function resolveExpression({ ref, selector }) {
   const r = el.getBoundingClientRect();
   if (r.width === 0 && r.height === 0) return { ok: false, code: 'ELEMENT_NOT_VISIBLE', message: 'the element has no layout box (hidden or zero-sized)' };
   const name = (el.getAttribute('aria-label') || el.innerText || el.value || el.getAttribute('placeholder') || el.name || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
-  return { ok: true, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), w: Math.round(r.width), h: Math.round(r.height),
+  // 1.5.101: what the page shows at the point the mouse would press. 12-03: a list of tag suggestions was still open
+  // over a form; the click meant for 「Edit cover」 below it pressed a suggestion, the last tag of a finished
+  // description changed, and the whole text was typed again - twice that evening. Parts of one control (a drawn
+  // switch over its input, a label over its field) are not "something else": both sit within three steps of what
+  // holds them both. Another point of the element that is free is pressed instead; none free: said, not pressed.
+  const up = (n) => (n ? (n.parentNode && n.parentNode.nodeType === 11 ? n.parentNode.host : n.parentNode) : null);
+  const chain = new Map();
+  for (let n = el, i = 0; n; n = up(n), i += 1) chain.set(n, i);
+  const topAt = (x, y) => {
+    let t = document.elementFromPoint(x, y);
+    for (let i = 0; t && t.shadowRoot && i < 8; i += 1) { const d = t.shadowRoot.elementFromPoint(x, y); if (!d || d === t) break; t = d; }
+    return t;
+  };
+  const coverAt = (x, y) => {
+    const t = topAt(x, y);
+    if (!t || t === el) return null;
+    let layer = t;
+    let n = t;
+    let hopsT = 0;
+    while (n && !chain.has(n)) { layer = n; n = up(n); hopsT += 1; }
+    if (!n) return null;
+    const hopsEl = chain.get(n);
+    if (hopsEl === 0 || hopsT === 0) return null;
+    if (hopsEl <= 3 && hopsT <= 3) return null;
+    return { t, layer };
+  };
+  const words = (x) => String((x && (x.getAttribute('aria-label') || x.innerText || x.textContent)) || '').replace(/\\s+/g, ' ').trim();
+  let px = r.left + r.width / 2;
+  let py = r.top + r.height / 2;
+  let covered = null;
+  const inView = (x, y) => x >= 0 && y >= 0 && x < window.innerWidth && y < window.innerHeight;
+  const first = inView(px, py) ? coverAt(px, py) : null;
+  if (first) {
+    const spots = [[0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75], [0.15, 0.2], [0.85, 0.2], [0.15, 0.8], [0.85, 0.8]]
+      .map(([fx, fy]) => [r.left + r.width * fx, r.top + r.height * fy]).filter(([x, y]) => inView(x, y));
+    const free = spots.find(([x, y]) => topAt(x, y) && !coverAt(x, y));
+    if (free) { px = free[0]; py = free[1]; }
+    else covered = { by: words(first.t).slice(0, 60), layer: words(first.layer).slice(0, 120), tag: first.layer.tagName.toLowerCase(), role: first.layer.getAttribute('role') || '' };
+  }
+  return { ok: true, x: Math.round(px), y: Math.round(py), w: Math.round(r.width), h: Math.round(r.height),
            tag: el.tagName.toLowerCase(), name, editable: !el.disabled && !el.readOnly,
-           isContentEditable: Boolean(el.isContentEditable) };
+           isContentEditable: Boolean(el.isContentEditable), ...(covered ? { covered } : {}) };
 })()`;
 }
 
@@ -1616,6 +1655,12 @@ class BrowserManager {
       if (!resolved.ok) return resolved;
       const page = await this.ensurePage();
       const { x, y, tag, name } = resolved.target;
+      // 1.5.101: something else lies over it (an open list, a menu, a dialog): the press would go to that. Not pressed.
+      const over = resolved.target.covered;
+      if (over && !args?.hover && args?.anyway !== true) {
+        const what = over.by || over.layer || over.tag;
+        return errorResult('COVERED', `not clicked: ${name ? JSON.stringify(name) : 'that element'} is under something else on the page, and the click would have pressed THAT instead - ${JSON.stringify(what)}${over.layer && over.layer !== over.by ? ` (in: ${JSON.stringify(over.layer)})` : ''}. It is probably a list of suggestions, a menu or a dialog left open by the step before. Close it first - press Escape, or pick in it what you mean - and take a new browser_snapshot; then click again. Only if you do mean to press what lies on top, pass anyway: true.`, { covered: over });
+      }
       // A field only takes the cursor when it is clicked: that is not "nothing happened".
       const field = /^(input|textarea|select)$/.test(tag) || resolved.target.isContentEditable;
       const before = field ? '' : await this.pageMark();

@@ -164,7 +164,7 @@ export async function goChecks({ check, toolsMod }) {
       provider: 'fake', model: 'fake',
       complete: async (messages) => {
         const human = [...messages].reverse().find((m) => m.role === 'user' && !String(m.content).startsWith('（系统'))?.content || '';
-        const key = Object.keys(plan).find((k) => String(human).trim() === k) || '';
+        const key = Object.keys(plan).find((k) => String(human).split('\n')[0].trim() === k) || ''; // 1.5.101: the time of day follows the human's words
         const n = messages.filter((m) => m.role === 'tool').length;
         const steps = plan[key] || [];
         if (n < steps.length) return { content: '', toolCalls: [{ id: `c_${n}_${Math.random().toString(36).slice(2, 6)}`, name: 'phone', arguments: { action: 'tap', what: steps[n] } }] };

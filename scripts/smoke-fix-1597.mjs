@@ -156,7 +156,8 @@ export async function fix1597Checks({ check, readText, skip = (n, why) => consol
       bots: { getBot: async () => bot, listBots: async () => [bot] }, memory: { renderMemoryDigest: async () => '' }, skills: { renderSkillsDigest: async () => '' },
       approvals: q, bus: { emit: (e) => { if (e.type === 'approval.request') { cards.push(e); setTimeout(() => q.decide(e.approvalId, 'approve'), 5); } } } });
     rt.record = async () => {};
-    const res = await rt.runTurn({ botId: 'w97', text: '把那条删掉', source: 'chat' });
+    // (1.5.99: the human's own 「删掉」 is the yes, so this turn is one where they did not say it)
+    const res = await rt.runTurn({ botId: 'w97', text: '把后台整理一下', source: 'chat' });
     check('ASK97-8 in a real turn at the level that asks nothing: the script that only reads runs unasked, the one that presses Delete stops on a card that says why (「在网页上用页面脚本点按钮或提交：删除每次都先问你」), and the confirm right after the yes is not a second card',
       res.status === 'success' && ran.length === 3 && cards.length === 1 && JSON.stringify(cards[0]).includes('在网页上用页面脚本点按钮或提交：删除每次都先问你'),
       J({ status: res.status, ran: ran.length, cards: cards.map((c) => c.reason || c.title) }));

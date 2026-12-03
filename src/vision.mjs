@@ -40,7 +40,9 @@ export const VISION_PROVIDERS = [
   { id: 'openai', label: 'OpenAI GPT-4o mini', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', keyUrl: 'https://platform.openai.com/api-keys' },
   // 1.5.96: one account for looking, pictures and videos.
   // 1.5.98: the model named in 1.5.96 (google/gemini-2.5-flash) was no longer served there - checked against its public list.
-  { id: 'openrouter', label: 'OpenRouter Gemini Flash（需要海外网络）', baseUrl: 'https://openrouter.ai/api/v1', model: 'google/gemini-3.8-flash', keyUrl: 'https://openrouter.ai/settings/keys' },
+  // 1.5.99: and its maker refuses some accounts by where they are (12-03: 「prohibited due to a violation of provider
+  // Terms Of Service」 on every look) - the listed choice is a model whose maker does not.
+  { id: 'openrouter', label: 'OpenRouter Qwen 3.8 Flash（需要海外网络）', baseUrl: 'https://openrouter.ai/api/v1', model: 'qwen/qwen3.8-flash', keyUrl: 'https://openrouter.ai/settings/keys' },
   { id: 'custom', label: '自定义（OpenAI 兼容）', baseUrl: '', model: '', keyUrl: '' },
 ];
 export const VISION_PRESET = VISION_PROVIDERS[0];
@@ -132,6 +134,19 @@ export function imageMime(file) {
  * (or the name typed without its maker) keeps working instead of failing every look with 「模型名不对」.
  */
 const RETIRED_MODELS = { 'openrouter.ai': { 'google/gemini-2.5-flash': 'google/gemini-3.8-flash', 'gemini-2.5-flash': 'google/gemini-3.8-flash' } };
+/**
+ * 1.5.99: a service that passes many makers' models on: when one maker refuses this account (not the key,
+ * not the money - where the account is), the look is asked of the next model instead of failing.
+ */
+const NEXT_MODELS = { 'openrouter.ai': ['qwen/qwen3.8-flash', 'x-ai/grok-4.3'] };
+const REFUSED = new Set();
+export const makerRefuses = (status, detail) => status === 403 && /terms of service|not available in your (region|country)|unsupported (region|country)|地区|地域/i.test(String(detail || ''));
+export function modelsToTry(baseUrl, model) {
+  let host = '';
+  try { host = new URL(String(baseUrl || '')).hostname; } catch { /* not an address */ }
+  const first = servedModel(baseUrl, model);
+  return [first, ...(NEXT_MODELS[host] || []).filter((m) => m !== first)];
+}
 export function servedModel(baseUrl, model) {
   let host = '';
   try { host = new URL(String(baseUrl || '')).hostname; } catch { /* not an address */ }
@@ -149,12 +164,20 @@ export async function describeImage(service, bytes, mime, question, { timeoutMs 
     || '简要说明这张图片：是什么（界面截图的话是什么页面、处于什么状态），以及最重要的信息和文字（文字原样写出）。不要逐项罗列所有图标，不要分析和总结，300 字以内。用中文回答。';
   const started = Date.now();
   let res;
+  let raw = '';
+  let detail = '';
+  let used = service.model;
+  const queue = modelsToTry(service.baseUrl, service.model);
+  for (const [at, model] of queue.entries()) {
+  // What a maker refused once is not asked again while this hub runs (each look would pay the round trip).
+  if (REFUSED.has(`${service.baseUrl}|${model}`) && at < queue.length - 1) continue;
+  used = model;
   try {
     res = await fetchImpl(`${service.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: { authorization: `Bearer ${service.apiKey}`, 'content-type': 'application/json' },
       body: JSON.stringify({
-        model: servedModel(service.baseUrl, service.model),
+        model,
         max_tokens: 1500,
         temperature: 0.2,
         messages: [{
@@ -170,14 +193,21 @@ export async function describeImage(service, bytes, mime, question, { timeoutMs 
   } catch (err) {
     throw visionError(502, 'VISION_UNREACHABLE', `连不上看图模型：${err.name === 'TimeoutError' ? '超时' : err.message}`);
   }
-  const raw = await res.text();
+  raw = await res.text();
+  if (res.ok) break;
+  detail = raw.slice(0, 200);
+  try { const j = JSON.parse(raw); detail = j.error?.message || j.message || detail; } catch { /* text */ }
+  if (!makerRefuses(res.status, detail)) break;
+  REFUSED.add(`${service.baseUrl}|${model}`);
+  if (at >= queue.length - 1) break;
+  }
   if (!res.ok) {
-    let detail = raw.slice(0, 200);
-    try { const j = JSON.parse(raw); detail = j.error?.message || j.message || detail; } catch { /* text */ }
     // 1.5.96: an account with no money left is its own answer - the human has to top it up, a retry does not help.
     // Which service, by name: the human had money at another one and looked there (12-02).
     if (outOfMoney(res.status, detail)) throw visionError(502, 'VISION_NO_MONEY', `看图服务${hostNote(service.baseUrl)}的账户余额不足，充值之前看不了图（服务原话：${detail}）`);
-    const hint = res.status === 401 || res.status === 403 ? '密钥无效或没有权限' : res.status === 404 ? '模型名不对，或这个服务不支持看图' : `HTTP ${res.status}`;
+    // 1.5.99: refused by the model's maker is not a bad key (12-03: 「密钥无效或没有权限」 sent the human to a key that was fine).
+    const hint = makerRefuses(res.status, detail) ? `模型 ${used} 的提供方不对这个账户或所在地区开放，在「设置 → 模型 → 看图」换一个模型`
+      : res.status === 401 || res.status === 403 ? '密钥无效或没有权限' : res.status === 404 ? '模型名不对，或这个服务不支持看图' : `HTTP ${res.status}`;
     throw visionError(502, 'VISION_FAILED', `看图失败（${hint}）：${detail}`);
   }
   let text = '';
@@ -189,5 +219,5 @@ export async function describeImage(service, bytes, mime, question, { timeoutMs 
     usage = json.usage && typeof json.usage === 'object' ? json.usage : null;
   } catch { text = ''; }
   if (!text.trim()) throw visionError(502, 'VISION_EMPTY', '看图模型没有返回内容');
-  return { text: text.trim(), model: service.model, latencyMs: Date.now() - started, usage };
+  return { text: text.trim(), model: used === servedModel(service.baseUrl, service.model) ? service.model : used, latencyMs: Date.now() - started, usage };
 }

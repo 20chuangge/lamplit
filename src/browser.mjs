@@ -956,8 +956,17 @@ function resolveExpression({ ref, selector }) {
     el = refs[Number(m[1]) - 1] || null;
     if (!el) return { ok: false, code: 'STALE_REF', message: 'unknown ref ' + REF + '; run browser_snapshot again' };
     if (!el.isConnected) return { ok: false, code: 'STALE_REF', message: 'the element for ' + REF + ' left the DOM (page changed); run browser_snapshot again' };
+  } else if (SEL && /:has-text\\(|^text=|:text\\(/.test(SEL)) {
+    // 1.5.99: by its words - among what the snapshot offers (refs), the last one whose name is those words.
+    const m = String(SEL).match(/(?::has-text|:text)\\(\\s*(["'])(.*?)\\1\\s*\\)/) || String(SEL).match(/^text=\\s*(["']?)(.*?)\\1\\s*$/);
+    const words = m ? m[2].trim().toLowerCase() : '';
+    const nameOf = (x) => String(x.getAttribute('aria-label') || x.innerText || x.textContent || x.value || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+    const shown = (x) => { if (!x.isConnected) return false; const r = x.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+    const offered = (window.__assistRefs || []).filter(shown);
+    el = words ? (offered.filter((x) => nameOf(x) === words).pop() || offered.filter((x) => nameOf(x).includes(words) && nameOf(x).length < words.length + 30).pop() || null) : null;
+    if (!el) return { ok: false, code: 'ELEMENT_NOT_FOUND', message: 'nothing on the page is named ' + JSON.stringify(m ? m[2] : SEL) + '. Selectors here are plain CSS; to press something by its words, use its ref from the page elements (the one whose name is those words) - run browser_snapshot if you have none.' };
   } else if (SEL) {
-    try { el = document.querySelector(SEL); } catch (e) { return { ok: false, code: 'BAD_SELECTOR', message: e.message }; }
+    try { el = document.querySelector(SEL); } catch (e) { return { ok: false, code: 'BAD_SELECTOR', message: e.message + ' Selectors here are plain CSS; to press something by its words, use its ref from the page elements.' }; }
     if (!el) { // 1.5.98: inside a component's own tree
       const roots = [document];
       for (let i = 0; i < roots.length && roots.length < 400 && !el; i += 1) {

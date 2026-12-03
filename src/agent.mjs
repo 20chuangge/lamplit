@@ -664,6 +664,22 @@ export const GO_WORDS = /^(?:(?:好的?|ok|行|可以|那就?|现在|直接|马�
 /** The human takes a 「发」 back. */
 export const STOP_GO_WORDS = /别发|不发|先不发|不要发|暂停|取消|等一下|等等|停下|停一下|先停/;
 const HUMAN_GO_MS = 2 * 60 * 60 * 1000;
+/**
+ * 1.5.99: what the human's own short message orders - a deletion, a re-post. 12-03: 「删掉重发」 was said once, then
+ * a card asked before the page's Delete, and the bot stopped again to ask before pressing Post. The order is the
+ * yes for that piece of work. A question, a 别删 or a long pasted text is not an order.
+ */
+export function saidOrders(text) {
+  const t = String(text || '').replace(/\[附件\][\s\S]*$/, '').replace(/（见附件）/g, '').trim();
+  const none = { del: false, repost: false };
+  if (!t || t.length > 80) return none;
+  if (/[?？]\s*$|吗[。.!！~～]*$|要不要|是不是|是否|能不能|可不可以|为什么|为啥|怎么/.test(t) || STOP_GO_WORDS.test(t)) return none;
+  const del = /删掉|删了|删除|删一下|删光|清空|(?:^|[，,、 ])删(?=[，,。、 ]|$)|\bdelete\b/i.test(t) && !/别删|不删|不要删|不用删|先不删|没删|删不了|删不掉|已经?删|我.{0,4}删|删过|被删/.test(t);
+  const repost = /重发|重新发|再发一|重新上传|重传/.test(t) && !/别重|不重|不要重|不用重/.test(t);
+  return { del, repost };
+}
+/** What the bot is told with such an order: carry it through, no second ask. */
+export const ordersNote = (o) => `（系统）他这句话已经说了${[o.del ? '删' : '', o.repost ? '重发' : ''].filter(Boolean).join('、')}：这就是同意。${o.del ? '删除不会再弹确认卡片；' : ''}${o.repost ? '重新上传、点「发布」都直接做完，' : ''}不要中途停下来再问他要不要${o.repost ? '发' : '删'}。只有要删的东西认不准、或者内容和他上次看过的不一样了，才问。做完告诉他结果。`;
 
 /** The whole reply of a look-back that found nothing worth telling. */
 export const NOTHING_NEW = /^[「"]?(没有变化|无变化|NO_CHANGE)[」"]?[。.!！]?$/i;
@@ -2425,6 +2441,11 @@ export class AgentRuntime {
     if (fromHuman && !groupContext && GO_WORDS.test(String(text || '').trim())) {
       this.grantChain(turnChain, bot.id, { keys: ['go:publish', 'go:send'], label: `你在聊天里说了「${String(text).trim().slice(0, 20)}」` });
     }
+    // 1.5.99: the human's own 「删掉重发」 is the yes for that deletion and that re-post - no card, no second ask.
+    const ordered = fromHuman && !groupContext ? saidOrders(text) : { del: false, repost: false };
+    if (ordered.del) this.grantChain(turnChain, bot.id, { keys: ['go:delete'], label: `你在聊天里说了「${String(text).trim().slice(0, 20)}」` });
+    if (ordered.repost) this.grantChain(turnChain, bot.id, { keys: ['go:publish', 'go:send'], label: `你在聊天里说了「${String(text).trim().slice(0, 20)}」` });
+    if (ordered.del || ordered.repost) hiddenNote = [hiddenNote, ordersNote(ordered)].filter(Boolean).join('\n\n');
     // Said to one member, the work is often another member's (1.5.69; 11-25: 「发」 went to the coordinator, who
     // passed it on as 「老板已回『发』」 - and 发布's tap on 「发布」 asked again): it counts for the bots that share a
     // group with this one. Only the human's own words - what a bot passes on never does.
@@ -2662,6 +2683,11 @@ export class AgentRuntime {
             messages.push({ role: 'user', content: `（协调者「${said.from || '协调者'}」在你做这一项时转来新情况：）\n${said.note}\n（照这个调整：不再需要的部分就别做了，已经做好的文件留着；改了要求的按新的来。）` });
             continue;
           }
+          // 1.5.99: said while it works, in its own chat - the same yes as at the start of a turn.
+          const orderedNow = direct ? saidOrders(said) : { del: false, repost: false };
+          if (orderedNow.del) this.grantChain(turnChain, bot.id, { keys: ['go:delete'], label: `你在聊天里说了「${String(said).trim().slice(0, 20)}」` });
+          if (orderedNow.repost) this.grantChain(turnChain, bot.id, { keys: ['go:publish', 'go:send'], label: `你在聊天里说了「${String(said).trim().slice(0, 20)}」` });
+          if (orderedNow.del || orderedNow.repost) messages.push({ role: 'user', content: ordersNote(orderedNow) });
           // Sent instead of answering an approval card (aside() closed it): this is what to do now.
           messages.push({ role: 'user', content: live.redirected === 'step'
             ? `（你在做上一步时，用户让你把它停下，并发来下面的消息；那一步已经被打断，没有做完。）\n${said}\n（按用户的话来。被打断的那一步除非这条消息要，否则不要原样再做；它做到一半留下的东西，先看一眼再决定。）`
@@ -4548,6 +4574,9 @@ export class AgentRuntime {
       verdict = { ...verdict, decision: DECISION.AUTO, reason: `你说过「${bot.name}」在「${grant.app}」上${PHONE_KIND_LABEL[grant.kind]}不用问你${grant.until ? '（今天）' : ''}` };
     } else if (saidGo && verdict.decision !== DECISION.DENY) {
       verdict = { ...verdict, decision: DECISION.AUTO, reason: `${saidGo}：这件事的${PHONE_KIND_LABEL[riskInfo.phoneKind]}不再另外问你` };
+    } else if (riskInfo.alwaysAsk && riskInfo.webKind === 'delete' && this.chainCovers(ctx?.chainId, bot.id, ['go:delete'])) {
+      // 1.5.99: the human's own message for this work told it to delete - that is the answer; no card on top of
+      // what the machine's level already decides. Paying still asks every time.
     } else if (riskInfo.alwaysAsk && verdict.decision !== DECISION.DENY) {
       // A tool that knows this one step always needs the human (a phone tap that pays or posts).
       verdict = { ...verdict, decision: DECISION.ASK, risk: 'HIGH', reason: riskInfo.reason || verdict.reason }; sticky = true;

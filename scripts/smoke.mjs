@@ -343,6 +343,7 @@ async function main() {
     await stage('1.5.96: an empty side account is told, an unseen picture is not vouched for, a redo is checked first', async () => (await import('./smoke-fix-1596.mjs')).fix1596Checks({ check, readText }));
     await stage('1.5.97: a menu of plain rows can be pressed, delete and pay on a page are asked, a busy bot says what it will do, a long job gets a checklist', async () => (await import('./smoke-fix-1597.mjs')).fix1597Checks({ check, readText }));
     await stage('1.5.98: the snapshot sees inside components, the model names of one service are ones it serves', async () => (await import('./smoke-fix-1598.mjs')).fix1598Checks({ check, readText }));
+    await stage('1.5.99: a look its maker refuses goes to the next model, a press named by its words finds the element', async () => (await import('./smoke-fix-1599.mjs')).fix1599Checks({ check }));
     await stage('1.5.95: a scheduled draft is sent with one click, a hand-off always says how it stands, the board says what is at work', async () => (await import('./smoke-fix-1595.mjs')).fix1595Checks({ check, readText }));
     await stage('1.5.93: the step at hand can be stopped in words, the short line is not repeated', async () => (await import('./smoke-fix-1593.mjs')).fix1593Checks({ check, readText }));
     await stage('1.5.92: the bot offers the form itself, a service key goes where it is used, the reply is followed down', async () => (await import('./smoke-fix-1592.mjs')).fix1592Checks({ check, readText }));

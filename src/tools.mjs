@@ -425,9 +425,11 @@ export function toHumanWords(text) {
 
 // 1.5.97: on a web page too, a button that deletes or pays is asked first - however it is pressed (12-02: on a
 // server that runs freely, a published post's Delete was pressed from a page script, with no card).
+// Paying first (1.5.99): a script or a batch that both deletes and pays is a paying step - the human's own
+// 「删掉」 lifts the card for a deletion only.
 const WEB_HARD = [
-  ['delete', /删除|清空|注销账|\bdelete\b/i],
   ['pay', /支付|付款|购买|下单|提交订单|充值|\b(pay|buy now|purchase|place order|checkout)\b/i],
+  ['delete', /删除|清空|注销账|\bdelete\b/i],
 ];
 const WEB_HARD_LABEL = { delete: '删除', pay: '付款' };
 /** What pressing a control with these words does, when it is one of the two: 'delete' | 'pay' | ''. A long text is not a button. */
@@ -1441,16 +1443,19 @@ export function createRegistry(deps) {
     },
     // 1.5.97: a click among the steps that deletes or pays makes the whole call that kind of step.
     async escalate(args, ctx) {
+      const hit = {};
       for (const s of (Array.isArray(args?.steps) ? args.steps : []).slice(0, BROWSER_STEPS_MAX)) {
         if (String(s?.do || '') !== 'click') continue;
         let name = '';
         try { const t = await browserManager(ctx).resolveTarget(s); name = t?.ok ? String(t.target?.name || '') : ''; } catch { /* not on the page yet */ }
         const kind = webHardKind(name);
         if (!kind || webHardCovered(ctx, kind)) continue;
-        if (ctx) ctx.webHardAsked = kind;
-        return webHardAsk(kind, `点「${name.trim().slice(0, 30)}」`);
+        if (!hit[kind]) hit[kind] = name;
       }
-      return null;
+      const kind = hit.pay ? 'pay' : hit.delete ? 'delete' : '';
+      if (!kind) return null;
+      if (ctx) ctx.webHardAsked = kind;
+      return webHardAsk(kind, `点「${hit[kind].trim().slice(0, 30)}」`);
     },
     async run(args, ctx) {
       const steps = (Array.isArray(args?.steps) ? args.steps : []).slice(0, BROWSER_STEPS_MAX);

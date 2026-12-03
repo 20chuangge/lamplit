@@ -86,7 +86,7 @@ export async function fix1598Checks({ check, readText, skip = (n, why) => consol
   await V.describeImage({ baseUrl: 'https://vision.example/v1', apiKey: 'k', model: 'gemini-2.5-flash' }, PNG, 'image/png', '', { fetchImpl: seen });
   const or = V.VISION_PROVIDERS.find((p) => p.id === 'openrouter');
   check('MODEL98-4 looking through OpenRouter: the listed choice names a model it serves, and a saved setting with the name it stopped serving (with or without the maker) is sent as the one that took its place; another service\'s setting is sent as typed',
-    or?.model === 'google/gemini-3.8-flash' && or.label === 'OpenRouter Gemini Flash（需要海外网络）' && V.servedModel('https://openrouter.ai/api/v1', 'google/gemini-2.5-flash') === 'google/gemini-3.8-flash'
+    or?.model === 'qwen/qwen3.8-flash' && or.label === 'OpenRouter Qwen 3.8 Flash（需要海外网络）' /* 1.5.99: a maker that does not refuse by region */ && V.servedModel('https://openrouter.ai/api/v1', 'google/gemini-2.5-flash') === 'google/gemini-3.8-flash'
     && calls[0].model === 'google/gemini-3.8-flash' && calls[1].model === 'gemini-2.5-flash' && V.servedModel('https://openrouter.ai/api/v1', 'qwen/qwen3-vl') === 'qwen/qwen3-vl' && V.servedModel('', 'x') === 'x', J(calls));
   const img = MD.IMAGE_SERVICES.find((s) => s.id === 'openrouter');
   check('MODEL98-5 pictures through OpenRouter: the names offered are from its own list of picture models (three of the 1.5.96 ones were not on it)',

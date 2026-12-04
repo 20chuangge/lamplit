@@ -5440,28 +5440,39 @@ export function backWorthSaying(awaySince, now = Date.now(), afterMs = BACK_NOTI
 }
 const machineAwaySince = new Map();
 
+/**
+ * A card that has waited longer than the human set is said by the machine it waits on, and by no other (1.5.105).
+ * Until then every machine read the others' cards too, so each machine's main assistant said the same card: two or
+ * three lines in two or three chats for one card (seen 12-04, three machines). The other machines still show the
+ * card itself where the human is, and that machine's main assistant as having something new.
+ * -> how many cards were said now
+ */
+export async function sayCardsWaitingLong(state, now = Date.now()) {
+  const s = state.initiative.settings();
+  if (!s.events.card_waiting) return 0;
+  const byId = new Map((await listBots()).map((b) => [b.id, b]));
+  const old = (c) => now - Date.parse(c.createdAt || 0) > s.cardWaitMinutes * 60 * 1000;
+  const cards = state.approvals.list({ status: 'pending' }).filter(old).map((c) => ({ id: c.id, who: byId.get(c.botId)?.name || '助手', what: cardWhat(c) }));
+  let said = 0;
+  for (const c of cards) {
+    if (state.initiative.cardSaid(c.id)) continue;
+    await state.initiative.markCardSaid(c.id);
+    const mins = s.cardWaitMinutes >= 60 ? `${Math.round(s.cardWaitMinutes / 60)} 个多小时` : `${s.cardWaitMinutes} 多分钟`;
+    if (state.initiative.push({ kind: 'card_waiting', text: `「${c.who}」有一张卡等了${mins}：${c.what}`, key: `card:${c.id}` })) said += 1;
+  }
+  return said;
+}
+
 /** Events only the hub sees, checked once a minute: cards waiting long, machines back. */
 const machineWasOnline = new Map();
 let lastCardCheck = 0;
 async function initiativeEvents(state) {
   const s = state.initiative.settings();
   const now = Date.now();
-  // A card waiting longer than the human set (every 5 minutes; the other machines' too).
+  // A card of this machine waiting longer than the human set (every 5 minutes).
   if (s.events.card_waiting && now - lastCardCheck > 5 * 60 * 1000) {
     lastCardCheck = now;
-    const byId = new Map((await listBots()).map((b) => [b.id, b]));
-    const old = (c) => now - Date.parse(c.createdAt || 0) > s.cardWaitMinutes * 60 * 1000;
-    const cards = state.approvals.list({ status: 'pending' }).filter(old).map((c) => ({ id: c.id, who: byId.get(c.botId)?.name || '助手', what: cardWhat(c) }));
-    if (state.peers.list().length) {
-      const inbox = await collectInbox(state).catch(() => ({ items: [] }));
-      for (const c of inbox.items.filter(old)) cards.push({ id: `${c.machine}|${c.id}`, who: `${c.machine} · ${c.botName || '助手'}`, what: cardWhat(c) });
-    }
-    for (const c of cards) {
-      if (state.initiative.cardSaid(c.id)) continue;
-      await state.initiative.markCardSaid(c.id);
-      const mins = s.cardWaitMinutes >= 60 ? `${Math.round(s.cardWaitMinutes / 60)} 个多小时` : `${s.cardWaitMinutes} 多分钟`;
-      state.initiative.push({ kind: 'card_waiting', text: `「${c.who}」有一张卡等了${mins}：${c.what}`, key: `card:${c.id}` });
-    }
+    await sayCardsWaitingLong(state, now);
   }
   // A machine that answers again.
   if (state.peers.list().length) {

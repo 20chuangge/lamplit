@@ -344,6 +344,9 @@ function wireChrome() {
   // composer
   // 📎: on a computer 「选文件」 / 「选文件夹」 (1.5.64, 05b-folder.js); on a phone the file picker as before.
   $('attach-btn').addEventListener('click', onAttachClick);
+  // 1.5.106: the open menu keeps to the 📎 when the window is made wider or a side panel opens or closes.
+  window.addEventListener('resize', followAttachMenu);
+  if (window.ResizeObserver && $('attach-btn').closest('.composer')) new ResizeObserver(followAttachMenu).observe($('attach-btn').closest('.composer'));
   $('attach-pick-files')?.addEventListener('click', () => { closeMenus(); $('attach-input').click(); });
   $('attach-pick-folder')?.addEventListener('click', () => { closeMenus(); $('attach-folder-input').click(); });
   $('attach-input').addEventListener('change', (event) => { addFiles(event.target.files); event.target.value = ''; });

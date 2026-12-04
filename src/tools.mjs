@@ -462,6 +462,27 @@ const dialogWords = (dialog) => String(dialog?.message || '').replace(/\s+/g, ' 
 const webHardAsk = (kind, what) => ({ risk: RISK.HIGH, alwaysAsk: true, webKind: kind, reason: `在网页上${what}：${WEB_HARD_LABEL[kind]}每次都先问你` });
 // The page's own 「确定删除？」 right after a yes is the same answer (two minutes, this turn).
 const webHardCovered = (ctx, kind) => ctx?.webHardOk?.kind === kind && Date.now() - ctx.webHardOk.at < 120000;
+// 1.5.106 (12-04: a confirm box that would not tick kept a bot busy for five minutes; the two minutes ran out twice
+// and two more cards came for the one draft): the yes on a card stands for that deletion until it is done - ten
+// minutes, this turn, the same site. Paying keeps the two minutes.
+const WEB_HARD_STANDS_MS = 10 * 60 * 1000;
+const pageHostOf = async (mgr) => {
+  try { return new URL(await Promise.race([mgr.currentUrl(), new Promise((r) => setTimeout(() => r(''), 2000))])).host; } catch { return ''; }
+};
+/** Does a yes given earlier in this turn cover this step? */
+export async function webHardStands(ctx, kind, mgr) {
+  if (webHardCovered(ctx, kind)) return true;
+  const ok = ctx?.webHardOk;
+  if (kind !== 'delete' || ok?.kind !== kind || !ok.host || !(Date.now() - ok.at < WEB_HARD_STANDS_MS)) return false;
+  return (await pageHostOf(mgr)) === ok.host;
+}
+/** The step a card was asked for runs: the yes is kept, with the site it was given on. */
+export async function webHardYes(ctx, mgr) {
+  if (!ctx?.webHardAsked) return;
+  const kind = ctx.webHardAsked;
+  delete ctx.webHardAsked;
+  ctx.webHardOk = { kind, at: Date.now(), host: await pageHostOf(mgr) };
+}
 
 /** 1.5.96: a paid side service that worked, or said its account is empty - the hub tells the human on the page. */
 function noteService(deps, kind, err, service) {
@@ -1415,16 +1436,18 @@ export function createRegistry(deps) {
     },
     // 1.5.97: what the click would press, known before it is pressed.
     async escalate(args, ctx) {
+      // 1.5.106: a card that was refused leaves nothing behind - the next harmless step took it for the yes.
+      if (ctx) delete ctx.webHardAsked;
       let name = '';
       try { const t = await browserManager(ctx).resolveTarget(args || {}); name = t?.ok ? String(t.target?.name || '') : ''; } catch { /* no page yet: nothing to press */ }
       // 1.5.103: saying yes to the page's own 「确定删除？」 is that deletion.
       const kind = webHardKind(name) || (args?.dialog === 'accept' ? dialogHardKind(browserManager(ctx).lastDialog) : '');
-      if (!kind || webHardCovered(ctx, kind)) return null;
+      if (!kind || await webHardStands(ctx, kind, browserManager(ctx))) return null;
       if (ctx) ctx.webHardAsked = kind;
       return webHardAsk(kind, webHardKind(name) ? `点「${name.trim().slice(0, 30)}」` : `点「${name.trim().slice(0, 30)}」并答应网页的确认「${dialogWords(browserManager(ctx).lastDialog)}」`);
     },
     run: async (args, ctx) => {
-      if (ctx?.webHardAsked) { ctx.webHardOk = { kind: ctx.webHardAsked, at: Date.now() }; delete ctx.webHardAsked; }
+      await webHardYes(ctx, browserManager(ctx));
       return withPage(browserManager(ctx), await browserManager(ctx).click(args));
     },
   });
@@ -1470,13 +1493,14 @@ export function createRegistry(deps) {
     },
     // 1.5.103: Enter on a button whose box asks 「确定删除？」 - saying yes to it is that deletion.
     async escalate(args, ctx) {
+      if (ctx) delete ctx.webHardAsked;
       const kind = args?.dialog === 'accept' ? dialogHardKind(browserManager(ctx).lastDialog) : '';
-      if (!kind || webHardCovered(ctx, kind)) return null;
+      if (!kind || await webHardStands(ctx, kind, browserManager(ctx))) return null;
       if (ctx) ctx.webHardAsked = kind;
       return webHardAsk(kind, `答应网页的确认「${dialogWords(browserManager(ctx).lastDialog)}」`);
     },
     run: async (args, ctx) => {
-      if (ctx?.webHardAsked) { ctx.webHardOk = { kind: ctx.webHardAsked, at: Date.now() }; delete ctx.webHardAsked; }
+      await webHardYes(ctx, browserManager(ctx));
       return withPage(browserManager(ctx), await browserManager(ctx).press(args));
     },
   });
@@ -1511,6 +1535,7 @@ export function createRegistry(deps) {
     },
     // 1.5.97: a click among the steps that deletes or pays makes the whole call that kind of step.
     async escalate(args, ctx) {
+      if (ctx) delete ctx.webHardAsked;
       const hit = {};
       for (const s of (Array.isArray(args?.steps) ? args.steps : []).slice(0, BROWSER_STEPS_MAX)) {
         const what = String(s?.do || '');
@@ -1518,7 +1543,7 @@ export function createRegistry(deps) {
         let name = '';
         if (what === 'click') { try { const t = await browserManager(ctx).resolveTarget(s); name = t?.ok ? String(t.target?.name || '') : ''; } catch { /* not on the page yet */ } }
         const kind = webHardKind(name) || (s?.dialog === 'accept' ? dialogHardKind(browserManager(ctx).lastDialog) : '');
-        if (!kind || webHardCovered(ctx, kind)) continue;
+        if (!kind || await webHardStands(ctx, kind, browserManager(ctx))) continue;
         if (!hit[kind]) hit[kind] = name || dialogWords(browserManager(ctx).lastDialog);
       }
       const kind = hit.pay ? 'pay' : hit.delete ? 'delete' : '';
@@ -1529,7 +1554,7 @@ export function createRegistry(deps) {
     async run(args, ctx) {
       const steps = (Array.isArray(args?.steps) ? args.steps : []).slice(0, BROWSER_STEPS_MAX);
       if (!steps.length) throw toolError('BAD_ARGS', 'browser_steps needs "steps": a list of click / type / press actions');
-      if (ctx?.webHardAsked) { ctx.webHardOk = { kind: ctx.webHardAsked, at: Date.now() }; delete ctx.webHardAsked; }
+      await webHardYes(ctx, browserManager(ctx));
       const mgr = browserManager(ctx);
       const done = [];
       let stoppedAt = null;
@@ -1681,14 +1706,15 @@ export function createRegistry(deps) {
       additionalProperties: false,
     },
     // 1.5.97: a script that presses Delete or Pay is that press.
-    escalate(args, ctx) {
+    async escalate(args, ctx) {
+      if (ctx) delete ctx.webHardAsked;
       const kind = evalHardKind(args?.expression);
-      if (!kind || webHardCovered(ctx, kind)) return null;
+      if (!kind || await webHardStands(ctx, kind, browserManager(ctx))) return null;
       if (ctx) ctx.webHardAsked = kind;
       return webHardAsk(kind, '用页面脚本点按钮或提交');
     },
-    run: (args, ctx) => {
-      if (ctx?.webHardAsked) { ctx.webHardOk = { kind: ctx.webHardAsked, at: Date.now() }; delete ctx.webHardAsked; }
+    run: async (args, ctx) => {
+      await webHardYes(ctx, browserManager(ctx));
       return browserManager(ctx).evaluate(args);
     },
   });

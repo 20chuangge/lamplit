@@ -801,6 +801,8 @@ function stopProcessTree(pid) {
 const SNAPSHOT_EXPRESSION = `(() => {
   const MAX_TEXT = 8000;
   const MAX_ELEMENTS = 200;
+  // 1.5.106: how much of the reading what lies on top of the page may take.
+  const TOP_TEXT = 6000;
 
   // 1.5.103: an element of a frame is asked about in its own window.
   const getComputedStyle = (el) => ((el.ownerDocument && el.ownerDocument.defaultView) || window).getComputedStyle(el);
@@ -911,7 +913,33 @@ const SNAPSHOT_EXPRESSION = `(() => {
     pool.push(...here);
   }
 
+  // 1.5.106: a tick box that carries no name of its own is named by the words beside it (12-04: the box of
+  // 「我了解，无法撤消」 stood in the list with an empty name, and the button under it stayed off).
+  const nearName = (el) => {
+    const by = el.getAttribute('aria-labelledby');
+    const home = el.getRootNode ? el.getRootNode() : document;
+    if (by) {
+      const said = clean(by.split(' ').map((id) => { const n = id && home.getElementById ? home.getElementById(id) : null; return n ? (n.innerText || n.textContent || '') : ''; }).join(' '));
+      if (said) return said;
+    }
+    let n = upOf(el);
+    for (let i = 0; n && i < 4; i += 1, n = upOf(n)) {
+      const raw = String(n.innerText || n.textContent || '').trim();
+      // the first words around it decide; a whole row or form is not a name
+      if (raw) return raw.length <= 200 ? clean(raw) : '';
+    }
+    return '';
+  };
+  const nameOf = (el) => {
+    const own = readableName(el);
+    const tick = /^(checkbox|radio|switch)$/.test(roleOf(el));
+    // a tick box's value (「on」) is not what it is called
+    if (own && !(tick && el.tagName === 'INPUT' && own === clean(el.value))) return own;
+    return (tick && nearName(el)) || own;
+  };
+
   const all = [];
+  const shownEls = [];
   for (const el of pool) {
     if (!visible(el)) continue;
     let index = refs.indexOf(el);
@@ -925,13 +953,44 @@ const SNAPSHOT_EXPRESSION = `(() => {
       ref: '@e' + (index + 1),
       tag: el.tagName.toLowerCase(),
       role: roleOf(el),
-      name: readableName(el),
+      name: nameOf(el),
       visible: true,
       disabled: Boolean(el.disabled),
       type: el.getAttribute('type') || null,
       ...stateOf(el),
       ...(fresh ? { new: true } : {}),
     });
+    shownEls.push(el);
+  }
+
+  // 1.5.106 (12-04: a confirm box opened over a list page 17,000 characters long; its words came last in the page
+  // and were cut with everything past 8,000, its buttons stood at the end of 193 elements - the bot read that
+  // nothing had opened and went on with page scripts): what lies on top of the page is read first. An open
+  // dialog, and a menu or a list of choices that the last action opened.
+  const DIALOGS = 'dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"]';
+  const OPENED = '[role="menu"],[role="listbox"]';
+  const within = (el, box) => { for (let n = el; n; n = upOf(n)) if (n === box) return true; return false; };
+  const inView = (el) => {
+    const w = (el.ownerDocument && el.ownerDocument.defaultView) || window;
+    const r = el.getBoundingClientRect();
+    return r.bottom > 0 && r.right > 0 && r.top < w.innerHeight && r.left < w.innerWidth;
+  };
+  const freshEls = shownEls.filter((el, i) => all[i].new);
+  const tops = [];
+  for (const root of roots) {
+    for (const box of root.querySelectorAll(DIALOGS + ',' + OPENED)) {
+      if (box.getAttribute('aria-hidden') === 'true' || !visible(box) || !inView(box)) continue;
+      // a menu that is part of the page is not on top of it: only one the last action opened
+      if (!box.matches(DIALOGS) && !freshEls.some((el) => within(el, box))) continue;
+      if (tops.some((t) => within(box, t))) continue;
+      for (let i = tops.length - 1; i >= 0; i -= 1) if (within(tops[i], box)) tops.splice(i, 1);
+      tops.push(box);
+    }
+  }
+  const topSet = new Set(tops);
+  if (tops.length) {
+    shownEls.forEach((el, i) => { if (tops.some((t) => within(el, t))) all[i].top = true; });
+    all.sort((a, b) => (b.top ? 1 : 0) - (a.top ? 1 : 0));
   }
   // Over the cap, what just appeared is kept first: a menu is drawn at the end of a long page.
   let elements = all;
@@ -954,6 +1013,7 @@ const SNAPSHOT_EXPRESSION = `(() => {
       if (visited++ > 20000) return;
       if (child.nodeType === 3) { chunks.push(child.nodeValue); continue; }
       if (child.nodeType !== 1) continue;
+      if (topSet.has(child)) continue;
       const tag = child.tagName;
       if (tag === 'IFRAME' && frameDoc(child) && frameDoc(child).body) { chunks.push('\\n'); walk(frameDoc(child).body); chunks.push('\\n'); continue; }
       if (SKIP.has(tag)) continue;
@@ -964,6 +1024,15 @@ const SNAPSHOT_EXPRESSION = `(() => {
       if (isBlock) chunks.push('\\n');
     }
   };
+  // 1.5.106: the words of what lies on top come first, the page under it after them - the cut falls on the page.
+  const NL = String.fromCharCode(10);
+  if (tops.length) {
+    chunks.push(NL + '[ON TOP OF THE PAGE: an open dialog or menu - its controls are the elements marked top]' + NL);
+    for (const box of tops) { chunks.push(NL); if (box.shadowRoot) walk(box.shadowRoot); walk(box); chunks.push(NL); }
+    const said = chunks.join('');
+    if (said.length > TOP_TEXT) { chunks.length = 0; chunks.push(said.slice(0, TOP_TEXT) + NL + '[what lies on top goes on: ' + (said.length - TOP_TEXT) + ' more characters]' + NL); }
+    chunks.push(NL + '[THE PAGE UNDER IT]' + NL);
+  }
   if (document.body) walk(document.body);
   const text = chunks.join('')
     .replace(/[ \\t\\u00a0]+/g, ' ')
@@ -979,6 +1048,7 @@ const SNAPSHOT_EXPRESSION = `(() => {
     textTruncated: text.length > MAX_TEXT,
     elements,
     elementCount: elements.length,
+    ...(tops.length ? { onTop: tops.length } : {}),
   };
 })()`;
 
@@ -1839,6 +1909,9 @@ class BrowserManager {
         elements: Array.isArray(page.elements) ? page.elements : [],
         elementCount: page.elementCount ?? 0,
         hint: 'click/type accept a ref like "@e3"; take a new snapshot after the page changes.',
+        // 1.5.106: said outright, so it is not missed in a long reading.
+        ...(page.onTop ? { onTop: page.onTop, top: 'An open dialog or menu lies on top of the page: "text" begins with what it says and "elements" with its controls (top: true). If it belongs to what you are doing, work in it first; the page under it follows.' } : {}),
+        ...(page.textTruncated ? { cut: '"text" shows the first ' + String(page.text || '').length + ' of ' + page.textLength + ' characters of the page' } : {}),
       };
     } catch (err) {
       return browserFailure(err);

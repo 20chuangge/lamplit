@@ -26,6 +26,7 @@ import {
   audit,
   appendJsonl,
   readJsonl,
+  readJsonlTail,
   readJsonSync,
   writeJsonSyncAtomic,
   listFiles,
@@ -255,6 +256,8 @@ const CLAIM_FILE_RE = /([A-Za-z]:[\\/][^\s`'"“”「」（）()<>，。；]+?|
 const CLAIM_SAVE_RE = /(写好|写入|写进|写了|存到|存在|存好|存进|保存|已存|生成|创建|落盘|导出|放在|位于|路径|文件在|saved|wrote|written|created|generated|exported)/i;
 const RUN_TOOLS = /^(shell|cli_agent_run|desktop_ui|winui_|browser_|mcp__)/;
 const SEND_TOOLS = /(send|post|message|reply|mail|notify|publish|push|create_issue|create_pull|comment)/i;
+/** Words that say it went out. */
+const SENT_WORDS = /(已发送|发送了|已发给|已经发给|发出去了|已通知|已提交|提交了|已经提交|已推送|已发布|发布了)/;
 // Tools that only look: left out of "what the last turn did".
 const LOOK_TOOLS = new Set(['fs_read', 'fs_list', 'memory_read', 'skill_list', 'skill_read', 'browser_snapshot', 'browser_screenshot', 'browser_status',
   'image_view', 'settings_get', 'ui_get', 'bot_list', 'group_list', 'routine_list', 'machine_list', 'vault_list', 'mcp_find_tools', 'task_step']);
@@ -588,7 +591,54 @@ export function unseenClaims(text, looks = []) {
   return [`这一轮有 ${unseen.length} 张图你没能看到（${names}${unseen.length > 4 ? ' 等' : ''}），回答里却没有说这些画面没检查过：没看到的画面不能说它没问题，要告诉用户哪些没能看图检查、为什么`];
 }
 
-export function checkClaims(text, receipts, { workspaceDir = '', exists = (p) => fsSync.existsSync(p), group = false, otherNames = [] } = {}) {
+/** Steps whose result shows the page as it stands now. */
+const PAGE_LOOKS = new Set(['browser_snapshot', 'browser_eval', 'image_view']);
+/**
+ * A press on a page that sends something out, with no look at the page after it (1.5.106). A click, a key, typed
+ * text and several steps in one call come back with the page as it is after them (receipt.saw) - that is a look.
+ * A press done by a page script comes back with the script's own value only, and so does a press after which the
+ * page could not be read: said as sent on that alone, nobody has seen what the page did. The phone shows its
+ * screen after every step. -> the receipt of that press, or null
+ */
+export function unseenSend(receipts) {
+  const list = (receipts || []).filter((r) => r && !r.carried);
+  let at = -1;
+  for (let i = 0; i < list.length; i += 1) {
+    const r = list[i];
+    if (r.ok !== false && r.out === true && /^browser_(click|eval|press|steps)$/.test(r.name)) at = i;
+  }
+  if (at < 0 || list[at].saw) return null;
+  return list.slice(at + 1).some((r) => r.ok !== false && (PAGE_LOOKS.has(r.name) || r.saw)) ? null : list[at];
+}
+
+/** Folders a claim's file is not looked for in. */
+const FIND_SKIP = /^(\.|node_modules$)/;
+/**
+ * Is a file the answer named without its folder somewhere in the workspace (1.5.106)? 12-03, twice in a day: a
+ * cover picture lay in a folder of the workspace, the answer named it by its bare name, and the check said it did
+ * not exist - a round spent 「correcting」 a true sentence, and the second time the human got the ⚠ line anyway.
+ * A look through the folders, not deep and not long: at most maxDirs folders, maxDepth levels.
+ */
+export function findInWorkspace(dir, rel, { maxDirs = 300, maxDepth = 5 } = {}) {
+  const want = String(rel || '').replace(/\\/g, '/').replace(/^\.\//, '');
+  if (!dir || !want || want.startsWith('/') || want.includes('..')) return false;
+  const queue = [{ at: '', depth: 0 }];
+  let read = 0;
+  while (queue.length && read < maxDirs) {
+    const { at, depth } = queue.shift();
+    let entries;
+    try { entries = fsSync.readdirSync(path.join(dir, at), { withFileTypes: true }); } catch { continue; }
+    read += 1;
+    for (const e of entries) {
+      const here = at ? `${at}/${e.name}` : e.name;
+      if (e.isDirectory()) { if (depth < maxDepth && !FIND_SKIP.test(e.name)) queue.push({ at: here, depth: depth + 1 }); continue; }
+      if (here === want || here.endsWith(`/${want}`)) return true;
+    }
+  }
+  return false;
+}
+
+export function checkClaims(text, receipts, { workspaceDir = '', exists = (p) => fsSync.existsSync(p), find = findInWorkspace, group = false, otherNames = [] } = {}) {
   const out = [];
   // Quoted sentences are reported speech ("你说的「已发送给张三」…"), not claims: drop them
   // (a short quoted name or path stays). Sentences that deny something are not claims either.
@@ -622,18 +672,28 @@ export function checkClaims(text, receipts, { workspaceDir = '', exists = (p) =>
     // A path in the other machine family's form (a Linux path seen on Windows, or the reverse) cannot be checked here.
     if ((process.platform === 'win32' && raw.startsWith('/')) || (process.platform !== 'win32' && /^[A-Za-z]:[\\/]/.test(raw))) continue;
     const full = /^[A-Za-z]:[\\/]/.test(raw) || raw.startsWith('/') ? raw : path.join(workspaceDir || '.', raw.replace(/^\.\//, ''));
-    if (!exists(full)) out.push(`说文件「${raw}」已经写好或在那里，但这个文件并不存在`);
+    if (exists(full)) continue;
+    // 1.5.106: named without its folder, and it is there in one.
+    if (full !== raw && workspaceDir && find(workspaceDir, raw)) continue;
+    out.push(`说文件「${raw}」已经写好或在那里，但这个文件并不存在`);
   }
   // commands
   if (claimed(/(运行了|执行了|跑了|跑完了|已执行|已运行|执行结果|exit\s*code|退出码)/i) && !okCalls.some((r) => RUN_TOOLS.test(r.name) || r.name === 'mcp_call')) {
     out.push('说运行 / 执行了命令，但这一轮没有任何成功的执行类操作');
   }
   // sending
-  if (!group && claimed(/(已发送|发送了|已发给|已经发给|发出去了|已通知|已提交|提交了|已经提交|已推送|已发布|发布了)/)
+  if (!group && claimed(SENT_WORDS)
     && !okCalls.some((r) => SEND_TOOLS.test(r.name) || (r.name === 'mcp_call' && SEND_TOOLS.test(String(r.args?.tool || ''))) || r.name === 'bot_message' || r.name === 'group_post'
       // A "发布" / "发送" button clicked in a page or on the desktop sends too.
-      || /^(browser_click|browser_type|desktop_ui|winui_)/.test(r.name))) {
+      || /^(browser_click|browser_type|desktop_ui|winui_)/.test(r.name)
+      // 1.5.106: so does a step that went out however it was pressed - by a page script, several in one call, a key, a tap on the phone.
+      || r.out === true || r.name === 'browser_steps' || r.name === 'browser_press' || r.name === 'phone')) {
     out.push('说已经发送 / 提交了，但这一轮没有任何发送类操作');
+  }
+  // 1.5.106: a press alone
+  if (claimed(SENT_WORDS)) {
+    const press = unseenSend(receipts);
+    if (press) out.push(`说已经发布 / 发送了，但那是${press.did || '在网页上按了发布'}之后没有看到页面就说的（这一步没有带回页面内容）：按下去不等于发出去了。先用 browser_snapshot 看一眼现在的页面——发出去了没有、谁能看到——再按看到的说`);
   }
   return out;
 }
@@ -693,13 +753,40 @@ export function saidOrders(text) {
   if (/[?？]\s*$|吗[。.!！~～]*$|要不要|是不是|是否|能不能|可不可以|为什么|为啥|怎么/.test(t) || STOP_GO_WORDS.test(t)) return none;
   const del = /删掉|删了|删除|删一下|删光|清空|(?:^|[，,、 ])删(?=[，,。、 ]|$)|\bdelete\b/i.test(t) && !/别删|不删|不要删|不用删|先不删|没删|删不了|删不掉|已经?删|我.{0,4}删|删过|被删/.test(t);
   const repost = /重发|重新发|再发一|重新上传|重传/.test(t) && !/别重|不重|不要重|不用重/.test(t);
-  return { del, repost };
+  // 1.5.106 (12-04): 「删吧」「可以删」「删它」 are that order too - only 删掉 / 删了 / 删除 were.
+  const delToo = /删吧|可以删|删它/.test(t) && !/别删|不删|不要删|不用删|先不删|不可以删|不能删|我.{0,4}删/.test(t);
+  return { del: del || delToo, repost };
 }
 /** What the bot is told with such an order: carry it through, no second ask. */
 export const ordersNote = (o) => `（系统）他这句话已经说了${[o.del ? '删' : '', o.repost ? '重发' : ''].filter(Boolean).join('、')}：这就是同意。${o.del ? '删除不会再弹确认卡片；' : ''}${o.repost ? '重新上传、点「发布」都直接做完，' : ''}不要中途停下来再问他要不要${o.repost ? '发' : '删'}。只有要删的东西认不准、或者内容和他上次看过的不一样了，才问。做完告诉他结果。`;
 
 /** The same, for work that comes out of what he said in a group or to a group mate (1.5.102). */
 export const orderStandsNote = (o) => `（系统）他刚才自己说了「${o.text}」：这就是同意。${o.del ? '删除不会再弹确认卡片；' : ''}${o.repost ? '重新上传、点「发布」都直接做完，' : ''}不要中途停下来再问他要不要${o.repost ? '发' : '删'}。只有要删的东西认不准、或者内容和他上次看过的不一样了，才问。做完告诉他结果。`;
+
+/**
+ * 1.5.106 (12-04: a bot asked 「要不要我把它删掉？」, the human answered 「好」, and three cards followed for that one
+ * draft): a plain yes - the whole message - to a question of a bot's own that offers to delete is that order.
+ * Read at the one door like the other words (humanSaid), so it holds at every way in. Paying and agreeing still
+ * ask every time.
+ */
+export const YES_WORDS = /^(?:好的?|好吧|好啊|好呀|行|行吧|行的|可以的?|嗯{1,3}|对的?|是的?|要的?|同意|没问题|ok|okay|yes|sure)[。！!～~、，,.．\s]*$/i;
+/** How long such a question waits for its yes. */
+const ASKED_MS = 12 * 60 * 60 * 1000;
+const ASK_OFFERS = /要不要|需不需要|需要我|要我|我来|我帮|帮你|我可以|我把|我先|我现在|我顺手|我直接|是否要|是否需要|是否删|shall i|should i|want me to/i;
+/** What a bot's words end on, when that is a question offering to delete something: the question, else ''. */
+export function askedToDelete(text) {
+  const t = String(text || '').trim();
+  if (!t) return '';
+  const last = t.slice(-400).split(/(?<=[。！!？?\n])/).map((s) => s.trim()).filter(Boolean).pop() || '';
+  if (!/[?？]$/.test(last) || !/删掉|删了|删除|删一下|清空|清掉|\bdelete\b/i.test(last) || !ASK_OFFERS.test(last)) return '';
+  // 「删掉还是留着？」: a yes does not say which. Paying is never answered this way.
+  if (/还是|或者|\bor\b|保留|留着|不删|别删|付款|支付|购买|下单/i.test(last)) return '';
+  return last.slice(-80);
+}
+/** What the bot is told with such a yes. */
+export const askedNote = (o) => `（系统）他这句「${String(o?.text || '').slice(0, 20)}」回答的是刚才问他的「${String(o?.asked || '').slice(0, 80)}」：这就是同意。删除不会再弹确认卡片；不要中途停下来再问他要不要删。只删问过他的那一样；要删的东西认不准、或者和问他时说的不一样了，才再问。做完告诉他结果。`;
+/** Carried to a group member on another machine in place of such a yes: its door reads words, and these say the same. */
+const AFAR_YES_DELETE = '好，删掉';
 
 /**
  * 1.5.102 - ONE DOOR for the human's own words. What one message of theirs is, read once and the same wherever
@@ -1554,7 +1641,7 @@ export class AgentRuntime {
   /** 1.5.102: the human's order to delete, for the bots it reaches - half an hour; 「等一下」「取消」 take it back. */
   noteHumanOrder(w, botIds = []) {
     this.humanOrders = this.humanOrders || new Map();
-    if (w?.del) for (const id of botIds) this.humanOrders.set(id, { at: Date.now(), text: String(w.text || '').slice(0, 20), del: true, repost: Boolean(w.repost), told: false });
+    if (w?.del) for (const id of botIds) this.humanOrders.set(id, { at: Date.now(), text: String(w.text || '').slice(0, 20), del: true, repost: Boolean(w.repost), told: false, ...(w.asked ? { asked: String(w.asked).slice(0, 80) } : {}) });
     else if (w?.stop) for (const id of botIds) this.humanOrders.delete(id);
   }
 
@@ -1568,6 +1655,22 @@ export class AgentRuntime {
   takeBackGo(botIds = []) {
     const ids = new Set(botIds);
     for (const g of this.chainGrants?.values?.() || []) if (ids.has(g.botId)) for (const k of ['go:publish', 'go:send', 'go:delete']) g.keys.delete(k);
+  }
+
+  /**
+   * 1.5.106: the last thing a bot said to the human before the message now read - in this bot's chat, or in the
+   * group - when nothing of the human's came after it and it is not older than half a day. -> its text, or ''.
+   */
+  async lastSaidToHuman({ botId = null, group = null, text = '' } = {}, now = Date.now()) {
+    const spoken = (r) => r && (r.kind === 'user' || r.kind === 'assistant') && r.text;
+    const lines = group
+      ? ((await this.groups?.readGroupMessages?.(group.id, { limit: 8 }).catch(() => [])) || []).filter(spoken)
+      : (botId ? await readJsonlTail(sessionFile(botId), { windowBytes: 64 * 1024, maxBytes: 512 * 1024 }).catch(() => []) : []).filter(spoken);
+    // The message itself may be written down already.
+    if (lines.length && lines.at(-1).kind === 'user' && String(lines.at(-1).text).trim() === String(text || '').trim()) lines.pop();
+    const last = lines.at(-1);
+    if (!last || last.kind !== 'assistant' || !(now - Date.parse(last.ts || 0) < ASKED_MS)) return '';
+    return String(last.text);
   }
 
   /**
@@ -1588,6 +1691,11 @@ export class AgentRuntime {
    */
   async humanSaid({ botId = null, group = null, text, busy = null, cards = true }) {
     const w = humanWords(text);
+    // 1.5.106: a plain yes to what a bot just asked - 「要不要我把它删掉？」「好」 - is the order to delete it.
+    if (!w.go && !w.stop && !w.del && !w.repost && YES_WORDS.test(w.text)) {
+      const asked = askedToDelete(await this.lastSaidToHuman({ botId, group, text: w.text }).catch(() => ''));
+      if (asked) Object.assign(w, { del: true, asked });
+    }
     const members = group ? (group.members || []) : [];
     const local = members.filter((m) => !m.remote).map((m) => m.id || m);
     const mates = group ? [] : await this.groupMates(botId).catch(() => []);
@@ -1604,7 +1712,7 @@ export class AgentRuntime {
     // A member on another machine: the words travel with the next hand-over to it (runRemoteGroupTurn).
     if (group && (w.go || w.stop || w.del || w.repost)) {
       this.saidAfar = this.saidAfar || new Map();
-      for (const m of members.filter((x) => x.remote)) this.saidAfar.set(`${group.id}:${m.id}`, { at: Date.now(), text: w.text.slice(0, 200) });
+      for (const m of members.filter((x) => x.remote)) this.saidAfar.set(`${group.id}:${m.id}`, { at: Date.now(), text: (w.asked ? AFAR_YES_DELETE : w.text).slice(0, 200) });
     }
     const out = { words: w };
     if (!cards) return out;
@@ -1618,6 +1726,8 @@ export class AgentRuntime {
       const live = busy.remote ? null : this.active.get(busy.turnId);
       // Granted now, not when the turn next reads its messages: the step it is about to take is covered too.
       if (live?.chain) this.wordsGrant(live.chain, botId, w);
+      // 1.5.106: a yes to its own question, said while it works: the turn is told what the yes answered.
+      if (w.asked && live) return { ...out, inboxNote: askedNote(w) };
       if (!w.go || !live) return out;
       // The turn at work waits on its own draft card: the typed go is the press on its 允许 (before: the card was
       // closed as 已取消, the turn made the draft again, and a second card came).
@@ -1663,6 +1773,8 @@ export class AgentRuntime {
     const label = `你在聊天里说了「${String(w?.text || '').slice(0, 20)}」`;
     if (w?.go || w?.repost) this.grantChain(chainId, botId, { keys: ['go:publish', 'go:send'], label });
     if (w?.del) this.grantChain(chainId, botId, { keys: ['go:delete'], label });
+    // 1.5.106: a yes to the bot's own question is told as that.
+    if (w?.asked) return askedNote(w);
     return w?.del || w?.repost ? ordersNote(w) : '';
   }
 
@@ -2862,7 +2974,7 @@ export class AgentRuntime {
         this.grantChain(turnChain, bot.id, { keys: ['go:delete'], label: `你说了「${order.text}」` });
         if (!order.told) {
           order.told = true;
-          hiddenNote = [hiddenNote, orderStandsNote(order)].filter(Boolean).join('\n\n');
+          hiddenNote = [hiddenNote, order.asked ? askedNote(order) : orderStandsNote(order)].filter(Boolean).join('\n\n');
         }
       }
     }
@@ -3382,6 +3494,8 @@ export class AgentRuntime {
               // place: the site or the phone app the step happened in - what a kept way of doing it is filed under.
               const place = call.name === 'phone' ? (w.place || '') : placeOf(ctx.pageUrl || w.page);
               Object.assign(receipt, { did: w.did, out: w.out, page: w.page }, w.files ? { files: w.files } : {}, place ? { place } : {});
+              // 1.5.106: this step's own result showed the page as it was after it.
+              if (res && typeof res === 'object' && res.page && typeof res.page === 'object' && typeof res.page.text === 'string') receipt.saw = true;
               if (call.name === 'phone' && receipt.ok) this.notePhoneDraft({ bot, chainId: turnChain, args: receipt.args, out: w.out, place });
               ctx.pageUrl = w.page;
             }

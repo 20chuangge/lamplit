@@ -305,6 +305,12 @@ function onAttachClick(event) {
   if (!menu.hidden) placeAttachMenu(menu);
 }
 
+/** 1.5.106: the open menu follows the 📎 when the window or the chat column changes width (it stayed where it was first put). */
+function followAttachMenu() {
+  const menu = $('attach-menu');
+  if (menu && !menu.hidden) placeAttachMenu(menu);
+}
+
 /** 1.5.66: the menu sits right above the 📎, not at the composer's left edge (far away on a wide window). */
 function placeAttachMenu(menu) {
   const btn = $('attach-btn');

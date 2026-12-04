@@ -49,7 +49,7 @@ npm run desktop:build    # 出 Windows 安装包 → desktop/dist/
 ```bash
 # 1) 起后端 + 浏览器打开
 npm start                      # http://127.0.0.1:4390
-npm run smoke                  # 3139 assertions, boots the real server on a free port
+npm run smoke                  # 3156 assertions, boots the real server on a free port
 npm run eval -- --record       # 20 real tasks on this computer's real model -> docs/EVAL.md
 
 # 2) 桌面应用（Electron 壳）
@@ -110,7 +110,8 @@ text because the server emits deltas for each completed message.
 | `ASSIST_WORKSPACE_DIR` | `<home>/workspace` | The shared workspace. |
 | `ASSIST_MODEL_PROVIDER` | `mock` | `mock` or `openai`. |
 | `ASSIST_BASE_URL` / `ASSIST_API_KEY` / `ASSIST_MODEL` | — | Real provider settings. |
-| `ASSIST_MODEL_TIMEOUT_MS` | `120000` | Per-request timeout. |
+| `ASSIST_MODEL_TIMEOUT_MS` | `120000` | Time limit of a model request: a plain one as a whole, a streamed one for as long as nothing of the answer arrives. |
+| `ASSIST_MODEL_STREAM_MS` | `900000` | The longest one streamed answer may take, however steadily it arrives. |
 | `CHROME_PATH` | unset | Enables the optional `browser_open` tool. |
 | `ALLOW_PRIVATE` | unset | `1` lets `http_fetch`/`browser_open` reach LAN addresses. |
 

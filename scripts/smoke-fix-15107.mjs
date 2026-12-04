@@ -83,11 +83,11 @@ export async function fix15107Checks({ check, readText }) {
       const files = { 'settings.json': JSON.stringify(st), 'models.json': models === null ? undefined : (typeof models === 'string' ? models : JSON.stringify(models)), 'audit.jsonl': audit };
       const secrets = { 'secrets.json': { apiKey: 'DEFAULT-KEY' }, 'model-keys.json': { 'deepseek-fast': 'K1' }, 'voice.json': voice, 'vision.json': vision, 'media.json': media };
       const fs = { readFileSync: (file) => { const text = files[path.basename(file)]; if (text === undefined) throw Object.assign(new Error('no such file'), { code: 'ENOENT' }); return text; } };
-      new Function('handle', 'fs', 'path', 'HOME', 'readSecretJson', 'masterKey', 'L', 'readMachines', 'putToMachine', 'localMachineName', 'modelSyncPlan', 'localOnlyModel', 'ownAddress', src)(
+      new Function('handle', 'fs', 'path', 'HOME', 'readSecretJson', 'masterKey', 'L', 'readMachines', 'putToMachine', 'localMachineName', 'modelSyncPlan', 'localOnlyModel', 'ownAddress', 'bootLog', 'syncLogLine', src)(
         (_name, f) => { fn = f; }, fs, path, '/home', (file) => secrets[path.basename(file)] || null, () => 'mk', (zh) => zh,
         () => [{ name: '远处的机器', url: 'http://far.example:14390' }],
         async (url, apiPath, body, method = 'PUT') => { calls.push({ url, apiPath, body, method }); return { ok: true, error: '' }; },
-        async () => name, G.modelSyncPlan, G.localOnlyModel, G.ownAddress);
+        async () => name, G.modelSyncPlan, G.localOnlyModel, G.ownAddress, () => {}, G.syncLogLine);
       const result = await fn();
       return { result, calls, at: (p) => calls.filter((c) => c.apiPath === p) };
     };

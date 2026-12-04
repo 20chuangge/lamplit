@@ -172,6 +172,8 @@ function syncNoteWords(res, done, failed) {
     done.length && res.ownDefault ? `默认模型 ${res.model} 是这台电脑自己的，没有同步给别的机器；其余设置已同步到：${done.join('、')}` : '',
     done.length && !res.ownDefault ? (res.voice ? `已同步 ${res.model} 和语音密钥到：${done.join('、')}` : `已同步 ${res.model} 到：${done.join('、')}`) : '',
     res.ownModels?.length ? `只留在这台电脑的本机模型：${res.ownModels.join('、')}` : '',
+    // 1.5.108: a machine on an older version took the rest and not the list of models - said, not passed over.
+    (res.results || []).some((x) => x.oldList) ? `版本较旧、没有收下模型清单的机器：${(res.results || []).filter((x) => x.oldList).map((x) => x.name).join('、')}` : '',
     failed.length ? `没同步上：${failed.join('、')}` : '',
   ].filter(Boolean).join('；');
 }

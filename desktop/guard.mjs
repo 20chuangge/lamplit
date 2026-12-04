@@ -240,3 +240,18 @@ export function modelSyncPlan({ list = [], keys = {}, audit = '' } = {}) {
   }
   return { models, gone: [...gone].filter((id) => !sent.has(id)).slice(-200), own: stays.map((p) => String(p.label || p.model)) };
 }
+
+/**
+ * 1.5.108: what 「同步到所有机器」 did at one machine, as a line for the desktop log. On 12-04 a first press changed
+ * nothing on two servers and nothing anywhere kept what each of them had answered.
+ * `r`: how it went at the machine as a whole; `list`: what the request with the model list came back with
+ * ({ok, error, said}), null when it was not sent.
+ */
+export function syncLogLine(url, r, list) {
+  const ids = (a) => (Array.isArray(a) && a.length ? a.slice(0, 20).map((x) => String(x).slice(0, 60)).join(', ') : 'none');
+  const said = list?.said && typeof list.said === 'object' ? list.said : null;
+  let models = 'not sent';
+  if (list?.ok) models = said && Array.isArray(said.removed) ? `taken (removed: ${ids(said.removed)}; kept for a bot: ${ids(said.kept)}; not taken: ${ids(said.skipped)})` : 'taken';
+  else if (list) models = /404/.test(String(list.error || '')) ? 'not taken - HTTP 404, an older version there' : `failed - ${list.error || 'no reason given'}`;
+  return `sync models -> ${url}: ${r?.ok ? 'ok' : `failed - ${r?.error || 'no reason given'}`}; model list ${models}`;
+}

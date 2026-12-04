@@ -12,6 +12,17 @@
  * because a non-streamed Claude turn on a big tool schema just feels dead.
  */
 
+import { streamClock } from './streamclock.mjs';
+
+/**
+ * 1.5.108: an answer cut at the output limit is 'length' here too (Claude says "max_tokens"): the turn gives the
+ * next answer more room when it reads that word.
+ */
+function finishWord(stopReason) {
+  if (stopReason === 'tool_use') return 'tool_calls';
+  return stopReason === 'max_tokens' ? 'length' : (stopReason || 'stop');
+}
+
 /** Claude's input_tokens leave out cache reads and writes; the ledger counts all input, cached part apart (1.5.28). */
 function claudeUsage(usage = {}) {
   const read = Number(usage.cache_read_input_tokens) || 0;
@@ -118,16 +129,25 @@ function toOurResult(payload) {
   return {
     content: text,
     toolCalls,
-    finishReason: payload.stop_reason === 'tool_use' ? 'tool_calls' : (payload.stop_reason || 'stop'),
+    finishReason: finishWord(payload.stop_reason),
     usage: claudeUsage(usage),
   };
 }
 
 /** POST /messages and translate the SSE stream as it arrives. */
 async function streamMessages(cfg, body, { signal, timeoutMs, onDelta }) {
+  // 1.5.108: the time limit lies on silence, not on the whole answer (streamclock.mjs).
+  const clock = streamClock(signal, { idleMs: timeoutMs || cfg.timeoutMs || 120000, totalMs: cfg.streamMs });
+  try {
+    return await readMessageStream(cfg, body, { onDelta, clock });
+  } finally {
+    clock.done();
+  }
+}
+
+async function readMessageStream(cfg, body, { onDelta, clock }) {
   const url = `${cfg.baseUrl.replace(/\/+$/, '')}/messages`;
-  const timeout = AbortSignal.timeout ? AbortSignal.timeout(timeoutMs || cfg.timeoutMs || 120000) : undefined;
-  const combined = signal && timeout ? AbortSignal.any?.([signal, timeout]) || timeout : (signal || timeout);
+  const combined = clock.signal;
 
   const res = await fetch(url, {
     method: 'POST',
@@ -160,6 +180,8 @@ async function streamMessages(cfg, body, { signal, timeoutMs, onDelta }) {
     if (!line.startsWith('data:')) return;
     const raw = line.slice(5).trim();
     if (!raw || raw === '[DONE]') return;
+    // A piece of the answer, not a ping: the model is at work.
+    if (eventName !== 'ping') clock.touch();
     let payload;
     try {
       payload = JSON.parse(raw);
@@ -224,7 +246,7 @@ async function streamMessages(cfg, body, { signal, timeoutMs, onDelta }) {
   return {
     content: text,
     toolCalls,
-    finishReason: stopReason === 'tool_use' ? 'tool_calls' : stopReason,
+    finishReason: finishWord(stopReason),
     usage: claudeUsage(usage),
   };
 }
@@ -258,12 +280,13 @@ async function plainMessages(cfg, body, { signal, timeoutMs, onDelta }) {
   return result;
 }
 
-export function createAnthropicClient({ baseUrl, apiKey, model, timeoutMs } = {}) {
+export function createAnthropicClient({ baseUrl, apiKey, model, timeoutMs, streamMs } = {}) {
   const cfg = {
     baseUrl: (baseUrl || env('ASSIST_BASE_URL', 'https://api.anthropic.com/v1')).replace(/\/+$/, ''),
     apiKey: apiKey || env('ASSIST_API_KEY', ''),
     model: model || env('ASSIST_MODEL', 'claude-sonnet-5-5'),
     timeoutMs: timeoutMs || Number(env('ASSIST_MODEL_TIMEOUT_MS', '120000')),
+    streamMs: streamMs || Number(env('ASSIST_MODEL_STREAM_MS', '900000')),
   };
 
   return {

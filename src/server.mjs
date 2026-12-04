@@ -2026,7 +2026,8 @@ route('POST', /^\/api\/models\/sync$/, async (_req, _res, { body, state }) => {
   await audit({ kind: 'model.synced', count: Array.isArray(body?.models) ? body.models.length : 0, ...(synced.removed.length ? { removed: synced.removed } : {}), ...(synced.kept.length ? { kept: synced.kept } : {}), ...(synced.skipped.length ? { skipped: synced.skipped } : {}) });
   if (synced.removed.length) state.bus.emit({ type: 'roster.changed' });
   state.bus.emit({ type: 'settings.changed', section: 'model' });
-  return { models };
+  // 1.5.108: what became of the list is said to the sender too (its log keeps it).
+  return { models, removed: synced.removed, kept: synced.kept, skipped: synced.skipped };
 });
 
 route('POST', /^\/api\/models\/test$/, async (_req, _res, { body }) => {

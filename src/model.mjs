@@ -25,6 +25,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { providerKind } from './providers.mjs';
 import { createAnthropicClient } from './anthropic.mjs';
+import { streamClock } from './streamclock.mjs';
 
 const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
 const DEFAULT_MODEL = 'gpt-4o-mini';
@@ -61,13 +62,27 @@ function env(name, fallback = '') {
  * again in parts, a wasted round) and a thinking model could spend it all
  * thinking. Each provider's documented ceiling, kept modest; a provider that
  * refuses it gets 4096 again (see withOutputFallback).
+ *
+ * 1.5.108: DeepSeek's models think before every answer unless told not to, and the thinking is counted in the
+ * same allowance. Its documentation (read 2026-12-04) takes up to 384K and gives 64K by itself in thinking mode;
+ * the 8192 set here was this app's own - on 12-04 a bot read for nineteen steps and then spent 8192 tokens
+ * thinking three times in a row, with not a word to show for it. 32768 now. An answer that is still cut at the
+ * limit gets more room for the rest of its turn (moreOutputRoom, asked for by the turn).
  */
 const OUTPUT_TOKENS = {
   openai: 16384, anthropic: 16384, gemini: 16384, xai: 16384, moonshot: 16384, zhipu: 16384, openrouter: 16384,
-  deepseek: 8192, qwen: 8192, minimax: 8192, hunyuan: 8192, siliconflow: 8192, groq: 8192, together: 8192, mistral: 8192, spark: 8192,
+  deepseek: 32768,
+  qwen: 8192, minimax: 8192, hunyuan: 8192, siliconflow: 8192, groq: 8192, together: 8192, mistral: 8192, spark: 8192,
 };
 export function turnOutputTokens(provider) {
   return OUTPUT_TOKENS[String(provider || '').toLowerCase()] || 4096;
+}
+
+/** 1.5.108: the room for the next answer after one that was cut at the limit: twice as much, 65536 at most. */
+const OUTPUT_MOST = 65536;
+export function moreOutputRoom(now) {
+  const had = Math.max(4096, Number(now) || 0);
+  return Math.max(had, Math.min(OUTPUT_MOST, had * 2));
 }
 
 /** A 400 that says the output budget is too big: worth one more try at 4096. */
@@ -85,11 +100,16 @@ export async function withOutputFallback(client, opts, call) {
   if (!wanted || wanted <= 4096) return call(opts);
   if (client.outputCap && wanted > client.outputCap) return call({ ...opts, maxTokens: client.outputCap });
   try {
-    return await call(opts);
+    const answer = await call(opts);
+    // 1.5.108: the most this model has taken is remembered ...
+    if (!(client.outputOk >= wanted)) client.outputOk = wanted;
+    return answer;
   } catch (err) {
     if (!outputTooBig(err)) throw err;
-    client.outputCap = 4096;
-    return call({ ...opts, maxTokens: 4096 });
+    // ... so that more room asked for once (after an answer cut at the limit) and refused falls back to what
+    // worked, not to 4096 for every answer that follows.
+    client.outputCap = client.outputOk > 4096 && client.outputOk < wanted ? client.outputOk : 4096;
+    return call({ ...opts, maxTokens: client.outputCap });
   }
 }
 
@@ -101,6 +121,8 @@ export function createModel({ provider, baseUrl, apiKey, model, timeoutMs } = {}
     apiKey: apiKey || env('ASSIST_API_KEY', ''),
     model: model || env('ASSIST_MODEL', DEFAULT_MODEL),
     timeoutMs: timeoutMs || Number(env('ASSIST_MODEL_TIMEOUT_MS', '120000')),
+    // 1.5.108: a streamed answer may take this long as long as it keeps arriving (see streamclock.mjs).
+    streamMs: Number(env('ASSIST_MODEL_STREAM_MS', '900000')),
   };
 
   if (chosen === 'mock') {
@@ -129,7 +151,7 @@ export function createModel({ provider, baseUrl, apiKey, model, timeoutMs } = {}
   // be OpenAI-compatible, which is what nearly every gateway exposes.
   const kind = providerKind(chosen);
   if (kind === 'anthropic') {
-    const claude = createAnthropicClient({ baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, model: cfg.model, timeoutMs: cfg.timeoutMs });
+    const claude = createAnthropicClient({ baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, model: cfg.model, timeoutMs: cfg.timeoutMs, streamMs: cfg.streamMs });
     const plain = claude.complete;
     claude.turnOutputTokens = turnOutputTokens('anthropic');
     claude.complete = (messages, opts = {}) => withOutputFallback(claude, opts, (o) => plain.call(claude, messages, o));
@@ -220,6 +242,9 @@ async function openAiComplete(cfg, messages, opts = {}) {
   // 1.5.100: what this model has refused once is not sent to it again (see adaptBody).
   if (!cfg.noTemperature) body.temperature = temperature;
   body[cfg.completionTokens ? 'max_completion_tokens' : 'max_tokens'] = maxTokens;
+  // 1.5.108: asked to think less - after an answer that was all thinking and cut at the limit. A model that
+  // refuses the word is not sent it again (adaptBody).
+  if (opts.effort && !cfg.noEffort) body.reasoning_effort = String(opts.effort);
   debugWire({ kind: 'request', model: cfg.model, messages: body.messages, tools: (tools || []).map((t) => t.function?.name) });
   if (tools && tools.length) {
     body.tools = tools;
@@ -264,6 +289,13 @@ export function adaptBody(cfg, body, detail) {
     body.max_completion_tokens = body.max_tokens;
     delete body.max_tokens;
     cfg.completionTokens = true;
+    return true;
+  }
+  // 1.5.108: 「think less」 is an extra, never a reason for an answer not to come: a 400 to a request that
+  // carried it is asked again without it. A model that named it in its refusal is not sent it again.
+  if (body.reasoning_effort !== undefined) {
+    delete body.reasoning_effort;
+    if (/reasoning|effort/i.test(said)) cfg.noEffort = true;
     return true;
   }
   return false;
@@ -353,10 +385,20 @@ async function openAiJson(cfg, body, { signal, timeoutMs } = {}) {
  * UTF-8 characters whole when a chunk boundary falls inside one.
  */
 async function openAiStream(cfg, body, { signal, timeoutMs, onDelta }) {
+  // 1.5.108: the time limit lies on silence, not on the whole answer (streamclock.mjs).
+  const clock = streamClock(signal, { idleMs: Number(timeoutMs) || cfg.timeoutMs, totalMs: cfg.streamMs });
+  try {
+    return await readOpenAiStream(cfg, body, { onDelta, clock });
+  } finally {
+    clock.done();
+  }
+}
+
+async function readOpenAiStream(cfg, body, { onDelta, clock }) {
   const res = await postChat(
     cfg,
     { ...body, stream: true },
-    requestSignal(cfg, signal, timeoutMs),
+    clock.signal,
     { stream: true },
   );
 
@@ -393,6 +435,8 @@ async function openAiStream(cfg, body, { signal, timeoutMs, onDelta }) {
     const choice = json?.choices?.[0];
     if (!choice) return;
     const delta = choice.delta || {};
+    // A piece of the answer (thinking counts): the model is at work.
+    clock.touch();
 
     // Thinking models stream the chain of thought before the answer. It is not
     // shown to the user, but it must be kept: the next request has to echo it

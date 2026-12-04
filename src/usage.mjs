@@ -183,7 +183,7 @@ export function recordCost(r, price) {
  * null tokens: the call happened, but inventing a token count would make the
  * estimate a lie. Returns the record.
  */
-export async function recordUsage({ botId = '', botName = '', provider = '', model = '', usage = null, source = '', routineId = '', eval: isEval = false } = {}) {
+export async function recordUsage({ botId = '', botName = '', provider = '', model = '', usage = null, source = '', routineId = '', eval: isEval = false, finish = '' } = {}) {
   const counts = normalizeUsage(usage);
   const record = {
     ts: nowIso(),
@@ -201,6 +201,8 @@ export async function recordUsage({ botId = '', botName = '', provider = '', mod
     source: String(source || '').slice(0, 20),
     ...(routineId ? { routineId: String(routineId).slice(0, 40) } : {}),
     ...(isEval ? { eval: true } : {}),
+    // 1.5.108: this answer was cut at the output limit (12-04: three empty answers, and nothing kept said why).
+    ...(finish === 'length' ? { cut: true } : {}),
   };
   await appendJsonl(ledgerFile(), record);
   return record;

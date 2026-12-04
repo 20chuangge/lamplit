@@ -357,6 +357,8 @@ async function main() {
     await stage('1.5.106: what lies on top of a page - an open dialog, a menu just opened - is read first, in a real browser on a long page; a tick box is called by the words beside it', async () => (await import('./smoke-top-15106.mjs')).top15106Checks({ check, readText }));
     // 1.5.107: two things the human saw on their own machines on 12-04.
     await stage('1.5.107: a model deleted on the computer goes from the other machines too, one that lives on the computer is not copied; the machine menu shows each machine\'s own count of its bots', async () => (await import('./smoke-fix-15107.mjs')).fix15107Checks({ check, readText }));
+    // 1.5.108: a bot's turn of 12-04 that ended with three empty answers, and a sync that left no trace.
+    await stage('1.5.108: a thinking model has room to answer - more of it after an answer cut at the limit, a time limit on silence and not on the answer, the reason in the line when it still fails; a model sync is written to the desktop log', async () => (await import('./smoke-fix-15108.mjs')).fix15108Checks({ check, readText }));
     await stage('1.5.95: a scheduled draft is sent with one click, a hand-off always says how it stands, the board says what is at work', async () => (await import('./smoke-fix-1595.mjs')).fix1595Checks({ check, readText }));
     await stage('1.5.93: the step at hand can be stopped in words, the short line is not repeated', async () => (await import('./smoke-fix-1593.mjs')).fix1593Checks({ check, readText }));
     await stage('1.5.92: the bot offers the form itself, a service key goes where it is used, the reply is followed down', async () => (await import('./smoke-fix-1592.mjs')).fix1592Checks({ check, readText }));
@@ -4747,11 +4749,11 @@ async function scenarioMcp({ home, toolsMod }) {
   {
     const Mo = await import('../src/model.mjs');
     const ag = await readText('../src/agent.mjs');
-    check('T16 output: a bot\'s step may write 8192 tokens on DeepSeek, Qwen and the like and 16384 on OpenAI, Claude, Kimi, GLM; unknown and local stay at 4096; the turn passes it',
-      Mo.turnOutputTokens('deepseek') === 8192 && Mo.turnOutputTokens('qwen') === 8192 && Mo.turnOutputTokens('openai') === 16384 && Mo.turnOutputTokens('anthropic') === 16384
+    check('T16 output: a bot\'s step may write 8192 tokens on Qwen and the like, 16384 on OpenAI, Claude, Kimi, GLM and 32768 on DeepSeek (1.5.108: its models think first); unknown and local stay at 4096; the turn passes it',
+      Mo.turnOutputTokens('deepseek') === 32768 && Mo.turnOutputTokens('qwen') === 8192 && Mo.turnOutputTokens('openai') === 16384 && Mo.turnOutputTokens('anthropic') === 16384
       && Mo.turnOutputTokens('moonshot') === 16384 && Mo.turnOutputTokens('ollama') === 4096 && Mo.turnOutputTokens('custom') === 4096
-      && ag.includes('...(turnModel.turnOutputTokens ? { maxTokens: turnModel.turnOutputTokens } : {}),')
-      && Mo.createModel({ provider: 'deepseek', apiKey: 'x', model: 'm' }).turnOutputTokens === 8192);
+      && ag.includes('let outputRoom = turnModel.turnOutputTokens || 0;') && ag.includes('...(outputRoom ? { maxTokens: outputRoom } : {}),')
+      && Mo.createModel({ provider: 'deepseek', apiKey: 'x', model: 'm' }).turnOutputTokens === 32768);
     const seen = [];
     const client = {};
     const call = async (o) => { seen.push(o.maxTokens); if (o.maxTokens > 4096) throw new Error('model HTTP 400: {"error":{"message":"Invalid max_tokens value, the valid range of max_tokens is [1, 8192]"}}'); return { content: 'ok' }; };
@@ -6545,7 +6547,7 @@ async function scenarioV151() {
     modelsSrc.includes('export async function upsertProfiles(') && serverSrc151.includes("route('POST', /^\\/api\\/models\\/sync$/")
     && main.includes("putToMachine(machine.url, '/api/models/sync', { models: extra }, 'POST')"));
   check('V1 cloud: 同步到所有机器 (model, voice, vision keys) reaches a machine through its Tailscale address when the public one does not answer (was "HTTP 502")',
-    main.includes("putToMachine(machine.url, `/api/media/${kind}`, media[kind])") && /async function putToMachine\(url, apiPath, body, method = .PUT.\) \{[\s\S]{0,300}const base = \(await reachMachine\(/.test(main) && main.includes('const res = await net.fetch(`${base}${apiPath}`, {'));
+    main.includes("putToMachine(machine.url, `/api/media/${kind}`, media[kind])") && /async function putToMachine\(url, apiPath, body, method = .PUT., answer = false\) \{[\s\S]{0,300}const base = \(await reachMachine\(/.test(main) && main.includes('const res = await net.fetch(`${base}${apiPath}`, {'));
 
 }
 
@@ -8625,6 +8627,9 @@ async function scenarioMachinesAndPolicy({ approvals, toolsMod }) {
     // 1.5.107: a machine says how many bots it has (the machine menu on another machine's page shows this number, not what that machine remembers).
     const botsHere = (await api('/api/bots')).json;
     check('status (1.5.107): the answer carries how many bots this machine has, counted here', Array.isArray(botsHere) && botsHere.length > 0 && r.json?.bots === botsHere.length, JSON.stringify({ said: r.json?.bots, has: botsHere?.length }));
+    // 1.5.108: a machine says what it did with a list of models it was sent (the sender's log keeps it). An empty list that is not called whole changes nothing.
+    const tookList = await api('/api/models/sync', { method: 'POST', body: { models: [] } });
+    check('sync (1.5.108): the answer to a list of models says what was removed, kept for a bot and not taken', tookList.status === 200 && Array.isArray(tookList.json?.models) && Array.isArray(tookList.json?.removed) && Array.isArray(tookList.json?.kept) && Array.isArray(tookList.json?.skipped), JSON.stringify(Object.keys(tookList.json || {})));
   }
   // Step 12: bots on different machines work together (a stand-in peer machine here).
   {

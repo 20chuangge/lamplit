@@ -46,6 +46,7 @@ import { draftFor, applyEdits, fieldValue as getField, outgoingAsk, rememberMayC
 import { historyStart } from './groups.mjs';
 import { explainModelError } from './modelerrors.mjs';
 import { noteUsage, overBudget, allowMore } from './usage.mjs';
+import { moreOutputRoom } from './model.mjs';
 import { WRITERS, keepBefore, restoreAfter } from './keepuploads.mjs';
 
 const MAX_TOOL_OUTPUT = 12000;
@@ -1004,8 +1005,19 @@ export function timeUpLine(maxTurnMs, steps, receipts) {
   const mins = Math.max(1, Math.round((Number(maxTurnMs) || 0) / 60000));
   return `这一轮做满了 ${mins} 分钟的上限（做了 ${steps} 步），没做完，先停在这里。${whereItStopped(receipts)}回一句「继续」我接着做。`;
 }
-/** Steps were done, then the model handed nothing back however it was asked (1.5.104). Begins like every model error. */
-export function noAnswerLine(steps, receipts) {
+/**
+ * Steps were done, then the model handed nothing back however it was asked (1.5.104). Begins like every model error.
+ * 1.5.108: `why` = { empty, cut, thinking } - how many answers came back empty, how many of them were cut at the
+ * output limit, how many of those had thinking in them. When every one was cut, that is what is said (12-04: three
+ * answers of 8192 tokens, all of it thinking, and the line said only 「再问也是空的」) - also in a turn with no step.
+ */
+export function noAnswerLine(steps, receipts, why = null) {
+  if (why && why.cut > 0 && why.cut >= why.empty) {
+    const how = `模型连着 ${why.cut} 次把单次输出的额度${why.thinking > 0 ? '全用在了思考上' : '用完了'}，没有交回结果`;
+    return steps > 0
+      ? `模型出错了：做了 ${steps} 步之后，${how}，这一轮停在了这里，有没有做完我说不准。${whereItStopped(receipts)}回一句「继续」，我先看现在的情况再接着做。`
+      : `模型出错了：${how}，这一轮什么都没做成。再发一次试试；还是这样，就把事情拆小一点，或者换一个模型。`;
+  }
   return `模型出错了：做了 ${steps} 步之后没有交回结果，再问也是空的，这一轮停在了这里，有没有做完我说不准。${whereItStopped(receipts)}回一句「继续」，我先看现在的情况再接着做。`;
 }
 export function asksSomething(text) {
@@ -3178,6 +3190,10 @@ export class AgentRuntime {
       ctx.claimState = claimState;
       // Answers that came back empty (seen live: all 4096 output tokens spent thinking).
       let emptyNudges = 0;
+      // 1.5.108: the room for one answer in this turn, and what became of the answers that used it up.
+      let outputRoom = turnModel.turnOutputTokens || 0;
+      let lessThinking = false;
+      const emptied = { empty: 0, cut: 0, thinking: 0 };
       // 「到了上限，我接着做」 with steps to spare (1.5.66, s6): told once to go on; the steps left, said once near the end.
       let goOnNudged = false;
       let stepsNoted = false;
@@ -3270,8 +3286,10 @@ export class AgentRuntime {
             tools: [...this.registry.schemasFor(bot), ...groupToolSchemas(boardTools)],
             signal: controller.signal,
             onDelta,
-            // Room for a long file in one fs_write (1.5.16; was the client's 4096).
-            ...(turnModel.turnOutputTokens ? { maxTokens: turnModel.turnOutputTokens } : {}),
+            // Room for a long file in one fs_write (1.5.16; was the client's 4096). 1.5.108: more of it after
+            // an answer that was cut at the limit, and less thinking right after one that was nothing but that.
+            ...(outputRoom ? { maxTokens: outputRoom } : {}),
+            ...(lessThinking ? { effort: 'low' } : {}),
           });
         } catch (err) {
           if (controller.signal.aborted) {
@@ -3308,9 +3326,27 @@ export class AgentRuntime {
 
         // Cost accounting is a side ledger: a write failure must not fail a turn.
         noteUsage(
-          { botId: bot.id, botName: bot.name, provider: turnModel.provider || '', model: turnModel.model || '', usage: response.usage, source: baseEvent.source, routineId, ...(bot.eval ? { eval: true } : {}) },
+          { botId: bot.id, botName: bot.name, provider: turnModel.provider || '', model: turnModel.model || '', usage: response.usage, source: baseEvent.source, routineId, finish: response.finishReason, ...(bot.eval ? { eval: true } : {}) },
           { audit, bus: this.bus },
         ).catch(() => {});
+
+        // 1.5.108: an answer cut at the output limit - the next ones in this turn get twice the room. One with
+        // nothing in it was all thinking: the next ask also says to think less, until an answer comes.
+        {
+          const nothing = !response.toolCalls?.length && !String(response.content || '').trim();
+          const cutShort = response.finishReason === 'length';
+          if (cutShort) {
+            const had = outputRoom || 4096;
+            outputRoom = moreOutputRoom(had);
+            console.error(`[agent] answer cut at the output limit (${bot.id}): ${nothing ? 'nothing in it' : 'cut short'}, room ${had} -> ${outputRoom}`);
+          }
+          if (nothing) {
+            emptied.empty += 1;
+            if (cutShort) emptied.cut += 1;
+            if (cutShort && (response.reasoningContent || Number(response.usage?.completion_tokens_details?.reasoning_tokens ?? response.usage?.reasoning_tokens) > 0)) emptied.thinking += 1;
+          }
+          lessThinking = nothing && cutShort;
+        }
 
         // Nothing at all came back - no words, no tool call - most often because
         // the output limit ran out while it was thinking, or in one long call.
@@ -3419,9 +3455,10 @@ export class AgentRuntime {
           // 1.5.104: asked again and still nothing, after steps were done (12-03 21:16, a nightly run: sixteen minutes on
           // a site, a reply sent there, then 「(no answer)」 kept as a success and not a word to the human). It did not
           // end well: said so with where it stopped, and kept for a 「继续」. Not when it already told the human itself.
-          if (summary === '(no answer)' && steps > 0 && !live.toldText) {
+          // 1.5.108: with the reason when every empty answer was cut at the output limit - then also in a turn with no step.
+          if (summary === '(no answer)' && (steps > 0 || (emptied.cut > 0 && emptied.cut >= emptied.empty)) && !live.toldText) {
             status = 'failed';
-            summary = noAnswerLine(steps, receipts);
+            summary = noAnswerLine(steps, receipts, emptied);
             this.bus.emit({ type: 'error', ...baseEvent, message: summary });
             break;
           }

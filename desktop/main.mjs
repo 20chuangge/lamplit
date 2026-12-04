@@ -24,7 +24,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { pickDataDir } from './datadir.mjs';
 import { textMenuTemplate } from './textmenu.mjs';
 import { mayTalkInTheClear } from './guard.mjs';
-import { senderKind, mayUse, isProgramFile, firewallVerdict, firewallPlan, parseNetcheck, pushUpdateAddress, loginCookieNames, loginFromSetCookie, copiedLoginName, openInternetAddress, ownAddress, localOnlyModel, modelSyncPlan } from './guard.mjs';
+import { senderKind, mayUse, isProgramFile, firewallVerdict, firewallPlan, parseNetcheck, pushUpdateAddress, loginCookieNames, loginFromSetCookie, copiedLoginName, openInternetAddress, ownAddress, localOnlyModel, modelSyncPlan, syncLogLine } from './guard.mjs';
 import { readSecretJson } from './sealed.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1581,7 +1581,10 @@ handle('desk:sync-model', async () => {
   const sender = whole ? await localMachineName() : '';
   if (!sender) whole = false;
   const results = [];
+  // 1.5.108: what was sent and what each machine answered goes to the log (a press that changed nothing left no trace).
+  bootLog(`sync models: ${extra.length} in the list, ${whole ? 'sent as the whole list' : 'not as a whole list'}; ${gone.length} named as gone; ${ownModels.length} stay here${ownDefault ? '; the default model stays here' : ''}`);
   for (const machine of readMachines()) {
+    let listed = null;
     const r = ownDefault ? { ok: true, error: '' } : await putToMachine(machine.url, '/api/settings', model);
     if (r.ok && voice) {
       const v = await putToMachine(machine.url, '/api/voice', voice);
@@ -1594,8 +1597,9 @@ handle('desk:sync-model', async () => {
     if (r.ok && (extra.length || whole)) {
       // POST: the same helper, the route takes a POST (an older machine says 404: it gets them after its update).
       const v = whole
-        ? await putToMachine(machine.url, '/api/models/sync', { models: extra, full: true, from: sender, gone }, 'POST')
+        ? await putToMachine(machine.url, '/api/models/sync', { models: extra, full: true, from: sender, gone }, 'POST', true)
         : await putToMachine(machine.url, '/api/models/sync', { models: extra }, 'POST');
+      listed = v;
       if (!v.ok && !/404/.test(v.error)) Object.assign(r, { ok: false, error: L(`其他模型：${v.error}`, `other models: ${v.error}`) });
     }
     for (const kind of Object.keys(media)) {
@@ -1603,7 +1607,9 @@ handle('desk:sync-model', async () => {
       const v = await putToMachine(machine.url, `/api/media/${kind}`, media[kind]);
       if (!v.ok) Object.assign(r, { ok: false, error: kind === 'image' ? L(`生图：${v.error}`, `image: ${v.error}`) : L(`生视频：${v.error}`, `video: ${v.error}`) });
     }
-    results.push({ name: machine.name, ...r });
+    bootLog(syncLogLine(machine.url, r, listed));
+    // An older machine has no such route (404): the rest went, the list did not - said, not passed over.
+    results.push({ name: machine.name, ...r, ...(listed && !listed.ok && /404/.test(listed.error) ? { oldList: true } : {}) });
   }
   return { ok: true, model: `${model.provider} · ${model.model}`, voice: Boolean(voice), results, ...(ownDefault ? { ownDefault: true } : {}), ...(ownModels.length ? { ownModels } : {}) };
 });
@@ -1839,7 +1845,7 @@ async function autoUpdateMachines() {
 }
 
 /** PUT JSON to a hub with this app's pairing cookie. -> {ok, error} */
-async function putToMachine(url, apiPath, body, method = 'PUT') {
+async function putToMachine(url, apiPath, body, method = 'PUT', answer = false) {
   try {
     // A cloud server answers only on its Tailscale address (1.5.1): its public
     // one went through the system proxy and came back "HTTP 502".
@@ -1852,7 +1858,9 @@ async function putToMachine(url, apiPath, body, method = 'PUT') {
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(8000),
     });
-    return { ok: res.ok, error: res.ok ? '' : (res.status === 401 ? L('未配对', 'not paired') : `HTTP ${res.status}`) };
+    // 1.5.108: `answer` - what the machine said comes back too (the model list's request: what it removed and kept).
+    const said = answer && res.ok ? await res.json().catch(() => null) : null;
+    return { ok: res.ok, error: res.ok ? '' : (res.status === 401 ? L('未配对', 'not paired') : `HTTP ${res.status}`), ...(said && typeof said === 'object' ? { said } : {}) };
   } catch {
     return { ok: false, error: L('连不上', 'unreachable') };
   }

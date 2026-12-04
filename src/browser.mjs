@@ -863,6 +863,11 @@ const SNAPSHOT_EXPRESSION = `(() => {
     const ae = el.getAttribute('aria-expanded');
     if (ae === 'true' || ae === 'false') out.expanded = ae === 'true';
     if (el.getAttribute('aria-selected') === 'true') out.selected = true;
+    // 1.5.109: an on/off button (a like, a follow, bold in a toolbar) says whether it is on. On 12-04 a bot pressed
+    // a like that was already on - the press took it off - saw the count fall and pressed once more.
+    const ap = el.getAttribute('aria-pressed');
+    if (ap === 'true' || ap === 'false') out.pressed = ap === 'true';
+    else if (ap === 'mixed') out.pressed = 'mixed';
     return out;
   };
 
@@ -1095,6 +1100,8 @@ export function fieldValueFor(type, text) {
   return null;
 }
 const SET_TYPES = new Set(['date', 'time', 'datetime-local', 'month', 'week', 'range', 'color']);
+// 1.5.109: said with a press that took an on/off control off.
+const TURNED_OFF = 'This press turned it OFF: it was already on before you pressed. If you meant it to be on, press it once more; if off is what you meant, leave it.';
 const SET_FORMAT = { date: '2026-12-05', time: '20:00', 'datetime-local': '2026-12-05 20:00', month: '2026-12', week: '2026-W49', range: 'a number', color: '#rrggbb' };
 
 /** Page side: put a value into the field resolveExpression() last found, the way the page's own code hears it. */
@@ -1931,6 +1938,38 @@ class BrowserManager {
   }
 
   /**
+   * 1.5.109: how the on/off control that is about to be pressed (or just was) stands: 'on', 'off', 'mixed' - or
+   * null when it is not one. The page says so itself (aria-pressed; a checkbox; a switch): on what was pressed,
+   * on what it sits in (the picture inside a button, the words of a label), or on the one such control inside
+   * it. After the press (at: where it was pressed) a page that drew the button anew is read at that place.
+   */
+  async onOffOf(at = null) {
+    const res = await this.evaluateRaw(`(() => {
+      let el = window.__assistTarget;
+      ${at ? `if (el && !el.isConnected) el = document.elementFromPoint(${Number(at.x) || 0}, ${Number(at.y) || 0});` : ''}
+      if (!el || !el.isConnected || !el.getAttribute) return null;
+      const word = (v) => (v === 'true' ? 'on' : v === 'false' ? 'off' : v === 'mixed' ? 'mixed' : null);
+      const own = (e) => {
+        if (!e || !e.getAttribute) return null;
+        const p = word(e.getAttribute('aria-pressed'));
+        if (p) return p;
+        if (e.tagName === 'INPUT' && e.type === 'checkbox') return e.indeterminate ? 'mixed' : e.checked ? 'on' : 'off';
+        if (e.tagName === 'LABEL' && e.control) return own(e.control);
+        const role = e.getAttribute('role') || '';
+        if (role === 'switch' || role === 'checkbox' || role === 'menuitemcheckbox') return word(e.getAttribute('aria-checked'));
+        return null;
+      };
+      let s = own(el);
+      if (s) return s;
+      let up = el.parentElement;
+      for (let i = 0; i < 3 && up; i += 1, up = up.parentElement) { s = own(up); if (s) return s; }
+      const inside = el.querySelectorAll('[aria-pressed],input[type="checkbox"],[role="switch"],[role="checkbox"]');
+      return inside.length === 1 ? own(inside[0]) : null;
+    })()`).catch(() => null);
+    return res?.ok && typeof res.value === 'string' ? res.value : null;
+  }
+
+  /**
    * 1.5.97: a press that changed nothing says so, and counts the tries on that same control - on 12-02 a
    * bot pressed one menu button again and again for minutes, each answer said ok, and its turn ran out.
    */
@@ -2013,6 +2052,8 @@ class BrowserManager {
         return this.withDialogs({ ok: true, hovered: { tag, name, x, y }, ...(await this.clickEffect(before, { tag, name, x, y }, true)) });
       }
       await sleep(90);
+      // 1.5.109: an on/off control - how it stands before the press. The answer says both.
+      const stoodBefore = await this.onOffOf();
       // And whatever the mouse did on its way: what is about to be pressed must still be there. A press on the
       // place where it was presses something else.
       const there = await this.evaluateRaw(`(() => { const el = window.__assistTarget; if (!el) return true; if (!el.isConnected) return false; const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return false; const s = (el.ownerDocument.defaultView || window).getComputedStyle(el); return s.visibility !== 'hidden' && s.display !== 'none'; })()`);
@@ -2040,6 +2081,13 @@ class BrowserManager {
       }
       const effect = await this.clickEffect(before, { tag, name, x, y }, false);
       if (newTabs.length) this.deadClick = null;
+      // 1.5.109: an on/off control says how it stood and how it stands. A press that took it off was a press
+      // on something already on: the answer says so in words. And a control that went over is not "nothing
+      // changed", whatever the size of the page says.
+      const stoodNow = stoodBefore ? await this.onOffOf({ x, y }) : null;
+      const onOff = stoodBefore && stoodNow ? { before: stoodBefore, now: stoodNow } : null;
+      const wentOver = Boolean(onOff && onOff.before !== onOff.now);
+      if (wentOver) this.deadClick = null;
 
       return this.withDialogs({
         ok: true,
@@ -2048,7 +2096,9 @@ class BrowserManager {
         title: location?.title || '',
         ...(newTabs.length
           ? { openedTab: { url: /^https?:/i.test(tabUrl) ? tabUrl : '' }, hint: `This press opened a new tab${/^https?:/i.test(tabUrl) ? ` at ${tabUrl}` : ''}. This browser works in one tab, and the one you are on has not moved. ${/^https?:/i.test(tabUrl) ? 'To go on there, browser_open that address.' : 'If it was a sign-in window, the human signs in there (request_takeover).'}` }
-          : effect),
+          : wentOver && effect.changed === false ? {} : effect),
+        ...(onOff ? { onOff } : {}),
+        ...(onOff && onOff.before === 'on' && onOff.now === 'off' ? { turnedOff: TURNED_OFF } : {}),
       });
     } catch (err) {
       this.dialogNote();

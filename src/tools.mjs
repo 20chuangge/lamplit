@@ -1377,7 +1377,7 @@ export function createRegistry(deps) {
     description:
       'Read the page the browser is on: visible text (script/style stripped, capped at 8000 chars) plus every interactive element with a stable ref. ' +
       'Each element looks like {ref:"@e3", tag, role, name, visible}. browser_click, browser_type, browser_press, browser_upload and browser_steps return the page afterwards (page: this same content, fresh refs), so snapshot only for the first read of a page or after waiting; refs from an older page state fail with STALE_REF. ' +
-      'An element also says how it stands now: checked (a checkbox, a radio button, a switch), value (what a field holds; for a drop-down list the chosen words, with options: all its choices), expanded, selected - no need to press it or take a picture to find out. What sits in a frame of the same site is in the list too. ' +
+      'An element also says how it stands now: checked (a checkbox, a radio button, a switch), value (what a field holds; for a drop-down list the chosen words, with options: all its choices), expanded, selected, pressed (an on/off button - a like, a follow, a favourite: true means it is ALREADY on, and pressing it again turns it off) - no need to press it or take a picture to find out. What sits in a frame of the same site is in the list too. ' +
       'To wait for something (an upload that says 上传完成, a result that is still loading), pass wait_for: the words to wait for (or wait_gone: words that must go away) and it reads the page when they are there, at most seconds (default 15, up to 30) - instead of snapshot after snapshot.',
     risk: RISK.LOW,
     parameters: {
@@ -1418,6 +1418,7 @@ export function createRegistry(deps) {
     description:
       'Click an element by ref from the latest snapshot ("@e3") or by CSS selector. Uses real mouse events at the element centre, then waits for the page to settle. ' +
       'What the click opened (a menu, a dialog) is in the returned page, its rows marked new: true - click those by ref, never with a page script. changed: false means nothing happened: follow the hint. ' +
+      'A press on an on/off control (a like, a follow, a switch, a checkbox) says how it stood and stands - onOff: {before, now}; turnedOff means it was already on and your press took it off. ' +
       'Words the page shows that have no ref (a row of a wheel of hours, a line of a plain list) are pressed with selector "text=那几个字". ' +
       'When the page asks in a box of its own (确定吗？ OK / Cancel), the box is answered Cancel and the result says what it asked (dialog): if you mean yes, repeat the click with dialog: "accept". A drop-down list of the browser itself is not clicked: choose in it with browser_type. ' +
       'MEDIUM risk because a click can submit a form or start a payment.',
@@ -1564,7 +1565,7 @@ export function createRegistry(deps) {
         const r = kind === 'click' ? await mgr.click(rest) : kind === 'type' ? await mgr.type(rest) : kind === 'press' ? await mgr.press(rest)
           : { ok: false, error: { code: 'BAD_ARGS', message: `"${kind}" cannot be a step: click, type or press` } };
         if (!r || r.ok === false || r.error) { stoppedAt = { step: i + 1, do: kind, error: r?.error || { message: 'failed' } }; break; }
-        done.push({ step: i + 1, do: kind, ...(r.clicked ? { clicked: r.clicked } : {}), ...(r.typed ? { typed: r.typed, value: r.value } : {}), ...(r.pressed ? { pressed: r.pressed } : {}), ...(r.url ? { url: r.url } : {}), ...(r.dialog ? { dialog: r.dialog, hint: r.hint } : {}), ...(r.openedTab ? { openedTab: r.openedTab, hint: r.hint } : {}) });
+        done.push({ step: i + 1, do: kind, ...(r.clicked ? { clicked: r.clicked } : {}), ...(r.typed ? { typed: r.typed, value: r.value } : {}), ...(r.pressed ? { pressed: r.pressed } : {}), ...(r.onOff ? { onOff: r.onOff } : {}), ...(r.turnedOff ? { turnedOff: r.turnedOff } : {}), ...(r.url ? { url: r.url } : {}), ...(r.dialog ? { dialog: r.dialog, hint: r.hint } : {}), ...(r.openedTab ? { openedTab: r.openedTab, hint: r.hint } : {}) });
         // 1.5.103: the page asked something and was told No: what comes after was planned for a yes.
         if (r.dialog && r.dialog.answered === 'dismissed') { stoppedAt = { step: i + 1, do: kind, error: { code: 'PAGE_ASKED', message: r.hint } }; break; }
       }

@@ -902,7 +902,7 @@ GROUP_TOOLS.task_step = {
 };
 GROUP_TOOLS.task_end = {
   name: 'task_end',
-  description: 'Close your current task: done=true when it is finished, false when the human called it off or moved on to something else.',
+  description: 'Close your current task: done=true when it is finished, false when the human called it off or moved on to something else. Not needed after the last step is marked: the checklist closes itself then.',
   parameters: { type: 'object', properties: { done: { type: 'boolean' }, note: { type: 'string' } }, required: ['done'] },
 };
 GROUP_TOOLS.task_change = {
@@ -3985,7 +3985,17 @@ export class AgentRuntime {
         result = { ok: true, steps: made.plan.tasks.length, next: 'Start on step 1 now. Mark each step with task_step when it is done; you are started again automatically until every step is done.' };
       }
     } else if (!cur) {
-      result = { error: { code: 'NO_TASK', message: 'there is no open task: call task_plan first' } };
+      // 1.5.109: the checklist closed itself with its last step, and the bot closes it right after, in the same
+      // turn - on 12-04 that was answered NO_TASK, a failed step in the record of a turn that had gone well.
+      // Its word on how it ended is kept: done=false after a last step that failed or was skipped.
+      const last = this.tasks.get(bot.id);
+      const justClosed = call.name === 'task_end' && last && last.status === 'done' && turnId && this.closedTasks?.get(bot.id) === `${last.id}|${turnId}`;
+      if (justClosed) {
+        if (args.done === false) last.status = 'stopped';
+        if (args.note) last.endNote = String(args.note).slice(0, 500);
+        if (args.done === false || args.note) await this.taskChanged(last);
+        result = { ok: true, already: 'closed', next: 'The checklist had closed itself with its last step: nothing was left to close. Give the human the result now.' };
+      } else result = { error: { code: 'NO_TASK', message: 'there is no open task: call task_plan first' } };
     } else if (call.name === 'task_step') {
       const r = updateStep(cur, args);
       if (r.error) result = { error: { code: 'BAD_STEP', message: r.error } };
@@ -3997,12 +4007,17 @@ export class AgentRuntime {
           delete cur.held;
         }
         const open = openSteps(cur).length;
-        if (!open && cur.status === 'running') cur.status = 'done';
+        if (!open && cur.status === 'running') {
+          cur.status = 'done';
+          // 1.5.109: closed by itself in this turn - a task_end that follows in the same turn is not a mistake.
+          this.closedTasks = this.closedTasks || new Map();
+          this.closedTasks.set(bot.id, `${cur.id}|${turnId}`);
+        }
         await this.taskChanged(cur);
         result = {
           ok: true,
           open,
-          ...(cur.status === 'waiting' ? { next: 'Ask the human your question in your reply now and stop; the task waits for their answer.' } : open ? {} : { next: 'Every step is done: give the human the result (what was made, where it is).' }),
+          ...(cur.status === 'waiting' ? { next: 'Ask the human your question in your reply now and stop; the task waits for their answer.' } : open ? {} : { next: 'Every step is done and the checklist has closed itself (no task_end needed): give the human the result (what was made, where it is).' }),
         };
       }
     } else {

@@ -134,7 +134,7 @@ export async function fix15100Checks({ check, readText, skip = (n, why) => conso
   check('MODEL100-4 no name a service has shut down or no longer lists is offered for it, and the first name offered for each is one its own page lists today',
     GONE.every((id) => !listed.includes(id)) && first('moonshot') === 'kimi-k3.1-pro' && first('zhipu') === 'glm-5.4' && first('doubao') === 'doubao-seed-2-0-lite-260428' && first('minimax') === 'MiniMax-M3.1-Flash'
     && first('openrouter') === 'anthropic/claude-sonnet-5.5' && first('groq') === 'openai/gpt-oss-120b' && first('together') === 'deepseek-ai/DeepSeek-V4.1-Flash' && first('xai') === 'grok-4.7'
-    && first('gemini') === 'gemini-4-hydrogen' && first('anthropic') === 'claude-sonnet-5-5' && J(PR.PROVIDER_PRESETS.openai.models) === J(['gpt-4o', 'gpt-4o-mini', 'gpt-4.1'])
+    && first('gemini') === 'gemini-4-hydrogen' && first('anthropic') === 'claude-sonnet-5-5' && J(PR.PROVIDER_PRESETS.openai.models.slice(0, 3)) === J(['gpt-4o', 'gpt-4o-mini', 'gpt-4.1'])
     && svc(MD.IMAGE_SERVICES, 'ark').model === 'doubao-seedream-4-0-260415' && svc(MD.VIDEO_SERVICES, 'ark').model === 'doubao-seedance-2-0-mini-260615'
     && svc(MD.IMAGE_SERVICES, 'openai').model === 'gpt-image-2.6-flare' && svc(MD.IMAGE_SERVICES, 'google').model === 'gemini-nano-banana-2.1'
     && svc(MD.IMAGE_SERVICES, 'openai').label === 'OpenAI（GPT Image）' && svc(MD.IMAGE_SERVICES, 'google').label === 'Google Gemini 生图（Gemini API）'

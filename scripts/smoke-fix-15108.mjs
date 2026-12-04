@@ -80,7 +80,7 @@ export async function fix15108Checks({ check, readText }) {
     const rooms = [32768, 65536, 8192, 0, 4096, 100000, undefined].map((n) => Mo.moreOutputRoom(n));
     check('ROOM108-1 one answer of a DeepSeek model may be 32768 tokens long (its models think first, and the thinking counts: 8192 was used up by that alone); the others as before; after an answer cut at the limit the room doubles, up to 65536, and never shrinks',
       Mo.turnOutputTokens('deepseek') === 32768 && Mo.createModel({ provider: 'deepseek', apiKey: 'x', model: 'm' }).turnOutputTokens === 32768
-      && Mo.turnOutputTokens('qwen') === 8192 && Mo.turnOutputTokens('openai') === 16384 && Mo.turnOutputTokens('ollama') === 4096
+      && Mo.turnOutputTokens('qwen') === 8192 && Mo.turnOutputTokens('openai') === 32768 && Mo.turnOutputTokens('anthropic') === 16384 && Mo.turnOutputTokens('ollama') === 4096
       && J(rooms) === '[65536,65536,16384,8192,8192,100000,8192]', J(rooms));
 
     const seen = [];

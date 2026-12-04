@@ -361,6 +361,8 @@ async function main() {
     await stage('1.5.108: a thinking model has room to answer - more of it after an answer cut at the limit, a time limit on silence and not on the answer, the reason in the line when it still fails; a model sync is written to the desktop log', async () => (await import('./smoke-fix-15108.mjs')).fix15108Checks({ check, readText }));
     // 1.5.109: two small things from the records of the evening of 12-04.
     await stage('1.5.109: the reading of a page says whether an on/off button is already on, and a press on one says how it stood and stands (real browser); closing a checklist that has just closed itself is not an error', async () => (await import('./smoke-fix-15109.mjs')).fix15109Checks({ check, readText, skip }));
+    // 1.5.110: OpenAI's newer models take tool calls through another interface.
+    await stage('1.5.110: OpenAI\'s Responses interface - a conversation as items and back, a stream of typed events, an answer\'s own thinking sent back with the tool results; spoken at OpenAI\'s own address and where a service asks for it, chat completions everywhere else', async () => (await import('./smoke-fix-15110.mjs')).fix15110Checks({ check, readText }));
     await stage('1.5.95: a scheduled draft is sent with one click, a hand-off always says how it stands, the board says what is at work', async () => (await import('./smoke-fix-1595.mjs')).fix1595Checks({ check, readText }));
     await stage('1.5.93: the step at hand can be stopped in words, the short line is not repeated', async () => (await import('./smoke-fix-1593.mjs')).fix1593Checks({ check, readText }));
     await stage('1.5.92: the bot offers the form itself, a service key goes where it is used, the reply is followed down', async () => (await import('./smoke-fix-1592.mjs')).fix1592Checks({ check, readText }));
@@ -4751,8 +4753,8 @@ async function scenarioMcp({ home, toolsMod }) {
   {
     const Mo = await import('../src/model.mjs');
     const ag = await readText('../src/agent.mjs');
-    check('T16 output: a bot\'s step may write 8192 tokens on Qwen and the like, 16384 on OpenAI, Claude, Kimi, GLM and 32768 on DeepSeek (1.5.108: its models think first); unknown and local stay at 4096; the turn passes it',
-      Mo.turnOutputTokens('deepseek') === 32768 && Mo.turnOutputTokens('qwen') === 8192 && Mo.turnOutputTokens('openai') === 16384 && Mo.turnOutputTokens('anthropic') === 16384
+    check('T16 output: a bot\'s step may write 8192 tokens on Qwen and the like, 16384 on Claude, Kimi, GLM and 32768 on DeepSeek and OpenAI (1.5.108, 1.5.110: their models think first); unknown and local stay at 4096; the turn passes it',
+      Mo.turnOutputTokens('deepseek') === 32768 && Mo.turnOutputTokens('qwen') === 8192 && Mo.turnOutputTokens('openai') === 32768 && Mo.turnOutputTokens('anthropic') === 16384
       && Mo.turnOutputTokens('moonshot') === 16384 && Mo.turnOutputTokens('ollama') === 4096 && Mo.turnOutputTokens('custom') === 4096
       && ag.includes('let outputRoom = turnModel.turnOutputTokens || 0;') && ag.includes('...(outputRoom ? { maxTokens: outputRoom } : {}),')
       && Mo.createModel({ provider: 'deepseek', apiKey: 'x', model: 'm' }).turnOutputTokens === 32768);

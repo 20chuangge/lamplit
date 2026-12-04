@@ -4,7 +4,8 @@
  * There are only two wire formats in the world that matter here:
  *
  *   openai     /chat/completions with tools - covers almost everything worth
- *              using: OpenAI, DeepSeek, Kimi, 智谱 GLM, 通义千问, MiniMax,
+ *              using (OpenAI itself is spoken to through /responses since
+ *              1.5.110 - same kind, see model.mjs): OpenAI, DeepSeek, Kimi, 智谱 GLM, 通义千问, MiniMax,
  *              混元, 讯飞星火, 硅基流动, OpenRouter, Groq, Together, Grok,
  *              Ollama / LM Studio / vLLM 本地, and even Gemini's
  *              OpenAI-compatibility endpoint.
@@ -36,9 +37,11 @@ export const PROVIDER_PRESETS = {
     label: 'OpenAI',
     kind: 'openai',
     baseUrl: 'https://api.openai.com/v1',
-    // o4-mini was shut down on 2026-10-23. The three left are served until 2027-01-14; the models after them
-    // take function calls through another interface (Responses), which this app does not speak yet.
-    models: ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1'],
+    // o4-mini was shut down on 2026-10-23. The first three are served until 2027-01-14 (its deprecations page);
+    // the four after them are what its models page lists (read 2026-12-04) - they take function calls through
+    // the Responses interface alone, which this app speaks since 1.5.110. Not tried with a real key yet: the
+    // old names stay first until one of the new ones has been.
+    models: ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.2-astra'],
     keyUrl: 'https://platform.openai.com/api-keys',
     blurb: 'ChatGPT 那家；国内要能连上它',
   },

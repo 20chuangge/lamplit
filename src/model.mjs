@@ -5,7 +5,10 @@
  *   mock   deterministic scripted planner, zero network, zero API keys.
  *          This is the default and the mode the smoke test exercises.
  *   openai any OpenAI-compatible /chat/completions endpoint (real mode is
- *          opt-in through settings or ASSIST_MODEL_PROVIDER=openai).
+ *          opt-in through settings or ASSIST_MODEL_PROVIDER=openai). At OpenAI's
+ *          own address, and for a model whose service says so, the same
+ *          conversation goes through POST /responses instead (1.5.110, see
+ *          responses.mjs).
  *
  * The rest of the app only ever sees:
  *   model.complete(messages, { tools, signal, onDelta })
@@ -26,6 +29,7 @@ import path from 'node:path';
 import { providerKind } from './providers.mjs';
 import { createAnthropicClient } from './anthropic.mjs';
 import { streamClock } from './streamclock.mjs';
+import { officialOpenAi, wantsResponses, plainOpenAiModel, responsesTools, responsesInput, readResponse, responseFailure, responseStream, adaptResponses } from './responses.mjs';
 
 const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
 const DEFAULT_MODEL = 'gpt-4o-mini';
@@ -68,10 +72,14 @@ function env(name, fallback = '') {
  * the 8192 set here was this app's own - on 12-04 a bot read for nineteen steps and then spent 8192 tokens
  * thinking three times in a row, with not a word to show for it. 32768 now. An answer that is still cut at the
  * limit gets more room for the rest of its turn (moreOutputRoom, asked for by the turn).
+ *
+ * 1.5.110: the same for OpenAI. Every model its page lists today (read 2026-12-04) thinks before it answers,
+ * and the thinking is counted in the allowance (max_output_tokens: "visible output tokens and reasoning
+ * tokens"); each takes up to 128K.
  */
 const OUTPUT_TOKENS = {
-  openai: 16384, anthropic: 16384, gemini: 16384, xai: 16384, moonshot: 16384, zhipu: 16384, openrouter: 16384,
-  deepseek: 32768,
+  anthropic: 16384, gemini: 16384, xai: 16384, moonshot: 16384, zhipu: 16384, openrouter: 16384,
+  deepseek: 32768, openai: 32768,
   qwen: 8192, minimax: 8192, hunyuan: 8192, siliconflow: 8192, groq: 8192, together: 8192, mistral: 8192, spark: 8192,
 };
 export function turnOutputTokens(provider) {
@@ -113,7 +121,7 @@ export async function withOutputFallback(client, opts, call) {
   }
 }
 
-export function createModel({ provider, baseUrl, apiKey, model, timeoutMs } = {}) {
+export function createModel({ provider, baseUrl, apiKey, model, timeoutMs, wire } = {}) {
   const chosen = (provider || env('ASSIST_MODEL_PROVIDER', 'mock')).toLowerCase();
   const cfg = {
     provider: chosen,
@@ -124,6 +132,10 @@ export function createModel({ provider, baseUrl, apiKey, model, timeoutMs } = {}
     // 1.5.108: a streamed answer may take this long as long as it keeps arriving (see streamclock.mjs).
     streamMs: Number(env('ASSIST_MODEL_STREAM_MS', '900000')),
   };
+  // 1.5.110: which of OpenAI's two interfaces the conversation goes through. At OpenAI's own address it is
+  // Responses (its newer models take tool calls nowhere else); everywhere else chat completions, as before -
+  // until a service says of a model that it wants the other one (openAiAny).
+  cfg.wire = wire === 'responses' || wire === 'chat' ? wire : officialOpenAi(cfg.baseUrl) ? 'responses' : 'chat';
 
   if (chosen === 'mock') {
     return {
@@ -162,7 +174,7 @@ export function createModel({ provider, baseUrl, apiKey, model, timeoutMs } = {}
     ...cfg,
     turnOutputTokens: turnOutputTokens(chosen),
     async complete(messages, opts = {}) {
-      return withOutputFallback(client, opts, (o) => openAiComplete(cfg, messages, o));
+      return withOutputFallback(client, opts, (o) => openAiAny(cfg, messages, o));
     },
   };
   return client;
@@ -301,13 +313,13 @@ export function adaptBody(cfg, body, detail) {
   return false;
 }
 
-async function postChat(cfg, body, composed, { stream }) {
+async function postChat(cfg, body, composed, { stream, path: route = '/chat/completions', adapt = null }) {
   // Retries happen before any reply byte is read, so a stream never repeats.
   for (let attempt = 0; ; attempt += 1) {
     const canRetry = attempt < RETRY_DELAYS_MS.length && !composed?.aborted;
     let res;
     try {
-      res = await fetch(`${cfg.baseUrl}/chat/completions`, {
+      res = await fetch(`${cfg.baseUrl}${route}`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -328,7 +340,7 @@ async function postChat(cfg, body, composed, { stream }) {
 
     if (res.ok) return res;
     const text = await res.text().catch(() => '');
-    if (res.status === 400 && adaptBody(cfg, body, text)) continue;
+    if (res.status === 400 && (adapt ? adapt(body, text) : adaptBody(cfg, body, text))) continue;
     if (canRetry && RETRY_STATUS.has(res.status)) {
       await waitFor(RETRY_DELAYS_MS[attempt], composed);
       continue;
@@ -523,6 +535,160 @@ async function readOpenAiStream(cfg, body, { onDelta, clock }) {
     finishReason,
   });
   return { content, toolCalls, reasoningContent: reasoning, finishReason, usage };
+}
+
+// ---------------------------------------------------------------------------
+// Real provider: OpenAI's Responses interface (1.5.110; its words are in responses.mjs)
+// ---------------------------------------------------------------------------
+
+/**
+ * The interface the model takes. A service that refuses a model on chat completions and names the other
+ * interface in its refusal ("only supported in v1/responses") is asked again there, and that is remembered
+ * for this client once an answer came. Nothing of an answer has been read when a refusal arrives, so a
+ * stream never repeats.
+ */
+async function openAiAny(cfg, messages, opts) {
+  if (cfg.wire === 'responses') return responsesComplete(cfg, messages, opts);
+  try {
+    return await openAiComplete(cfg, messages, opts);
+  } catch (err) {
+    if (!wantsResponses(err)) throw err;
+    let answer;
+    try {
+      answer = await responsesComplete(cfg, messages, opts);
+    } catch (second) {
+      // The service has no such interface: its first refusal is the one that says what is the matter.
+      if (/^model HTTP (404|405|501)\b/.test(String(second?.message || ''))) throw err;
+      throw second;
+    }
+    cfg.wire = 'responses';
+    return answer;
+  }
+}
+
+/** Room to think, on top of a small allowance for the answer itself. */
+const THINKING_ROOM = 4096;
+
+/** What responses.mjs read -> the answer the rest of the app takes, with the items that go back next time. */
+function fromResponses(out) {
+  const toolCalls = out.calls.filter((c) => c.name).map((c, i) => ({ id: c.id || `call_${i}`, name: c.name, arguments: toolArgs(c.arguments) }));
+  debugWire({ kind: 'responses-result', content: out.content.slice(0, 200), contentLength: out.content.length, toolCalls: toolCalls.map((c) => c.name), finishReason: out.finishReason, items: out.items.map((it) => it.type) });
+  return {
+    content: out.content,
+    toolCalls,
+    reasoningContent: out.reasoning,
+    finishReason: out.finishReason,
+    usage: out.usage,
+    ...(out.items.length ? { responseItems: out.items } : {}),
+  };
+}
+
+async function responsesComplete(cfg, messages, opts = {}) {
+  if (!cfg.apiKey) {
+    throw new Error('ASSIST_API_KEY is required when ASSIST_MODEL_PROVIDER=openai');
+  }
+  const { tools, temperature = 0.2, maxTokens = 4096 } = opts;
+  const made = responsesInput(messages, { replay: !cfg.noReplay });
+  const plain = plainOpenAiModel(cfg.model);
+  // Nothing is kept at the service (store: false): the whole conversation goes each time, as with chat completions.
+  // A small allowance is meant for the answer one reads (the one word of a connection test, a yes or no): here
+  // thinking is counted in it, and a thinking model would spend it all before the first word. It gets room to
+  // think on top, and is asked to think little.
+  const small = !plain && (Number(maxTokens) || 4096) < 4096;
+  const room = (Number(maxTokens) || 4096) + (small ? THINKING_ROOM : 0);
+  const body = { model: cfg.model, input: made.input, store: false, max_output_tokens: Math.max(16, room) };
+  // The older names take a temperature and do not think; the others set their own sampling, think, and hand
+  // their thinking back sealed, to be sent again with the tool results that follow.
+  if (plain && !cfg.noTemperature) body.temperature = temperature;
+  if (!plain && !cfg.noInclude) body.include = ['reasoning.encrypted_content'];
+  const effort = opts.effort || (small ? 'low' : '');
+  if (effort && !plain && !cfg.noEffort) body.reasoning = { effort: String(effort) };
+  if (tools && tools.length) {
+    body.tools = responsesTools(tools);
+    body.tool_choice = 'auto';
+  }
+  debugWire({ kind: 'responses-request', model: cfg.model, items: body.input.map((it) => it.type || it.role), replayed: made.replayed, tools: (body.tools || []).map((t) => t.name) });
+  const state = { plainInput: made.replayed ? () => responsesInput(messages, { replay: false }).input : null };
+  const adapt = (sent, detail) => adaptResponses(cfg, sent, detail, state);
+
+  if (typeof opts.onDelta === 'function') {
+    const clock = streamClock(opts.signal, { idleMs: Number(opts.timeoutMs) || cfg.timeoutMs, totalMs: cfg.streamMs });
+    try {
+      return await readResponsesStream(cfg, body, { onDelta: opts.onDelta, clock, adapt });
+    } finally {
+      clock.done();
+    }
+  }
+  const res = await postChat(cfg, body, requestSignal(cfg, opts.signal, opts.timeoutMs), { stream: false, path: '/responses', adapt });
+  const json = await res.json();
+  const failed = responseFailure(json);
+  if (failed) throw new Error(`model error: ${failed}`);
+  return fromResponses(readResponse(json));
+}
+
+/**
+ * The stream of /responses: `data:` lines of typed events (`event:` lines say the same and are passed over),
+ * read whole lines at a time as in readOpenAiStream. It ends with the event that carries the finished
+ * response; a `[DONE]` is not part of this interface, and is taken as the end where a gateway adds one.
+ */
+async function readResponsesStream(cfg, body, { onDelta, clock, adapt }) {
+  const res = await postChat(cfg, { ...body, stream: true }, clock.signal, { stream: true, path: '/responses', adapt });
+  if (!res.body) throw new Error('model response had no body');
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  const stream = responseStream();
+  let buffer = '';
+  let ended = false;
+
+  const handleData = (payload) => {
+    const trimmed = payload.trim();
+    if (!trimmed) return;
+    if (trimmed === '[DONE]') { ended = true; return; }
+    let json;
+    try {
+      json = JSON.parse(trimmed);
+    } catch {
+      return;
+    }
+    const got = stream.event(json);
+    // A piece of the answer (thinking counts): the model is at work.
+    if (got.work) clock.touch();
+    if (got.text) emitDelta(onDelta, got.text);
+    if (json?.type === 'response.completed' || json?.type === 'response.incomplete') ended = true;
+  };
+  const pumpLines = () => {
+    let newline;
+    while ((newline = buffer.indexOf('\n')) !== -1) {
+      const line = buffer.slice(0, newline).replace(/\r$/, '');
+      buffer = buffer.slice(newline + 1);
+      if (!line.startsWith('data:')) continue;
+      handleData(line.slice(5));
+    }
+  };
+
+  try {
+    while (!ended) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      pumpLines();
+    }
+    buffer += decoder.decode();
+    pumpLines();
+    if (buffer.startsWith('data:')) handleData(buffer.slice(5));
+  } catch (err) {
+    throw err instanceof Error && /^model /.test(err.message)
+      ? err
+      : new Error(`model stream failed: ${err.message}`);
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      /* already closed */
+    }
+  }
+  return fromResponses(stream.result());
 }
 
 /**

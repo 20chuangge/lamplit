@@ -3488,6 +3488,9 @@ export class AgentRuntime {
           // Thinking models want their chain of thought replayed verbatim when
           // the next request carries the tool result.
           ...(response.reasoningContent ? { reasoning_content: response.reasoningContent } : {}),
+          // 1.5.110: an answer that came through OpenAI's Responses interface - its own items (its thinking, sealed,
+          // among them) go back as they came with the tool results that follow. Other services never see them.
+          ...(response.responseItems ? { response_items: response.responseItems } : {}),
           tool_calls: response.toolCalls.map((call) => ({
             id: call.id,
             type: 'function',

@@ -94,6 +94,10 @@ export ASSIST_BASE_URL=https://api.openai.com/v1  # optional: any compatible end
 npm start
 ```
 
+At OpenAI's own address (`api.openai.com`) the conversation goes through `POST /responses` (since 1.5.110:
+its newer models take tool calls nowhere else). Every other address is spoken to through `/chat/completions`,
+unless the service refuses a model there and names the other interface.
+
 The real client sends the tool schemas, parses `tool_calls`, and feeds results
 back exactly like the mock path. Streaming tokens from the provider is not
 enabled (see "what this replica does NOT do"); the UI still streams the assistant

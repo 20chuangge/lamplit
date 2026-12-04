@@ -192,3 +192,51 @@ export function copiedLoginName(cookieName, from, to, rename = '', chosen = '') 
   if (rename) return cookieName === chosen ? rename : '';
   return cookieName === LEGACY_LOGIN_COOKIE ? LEGACY_LOGIN_COOKIE : loginCookieName(to);
 }
+
+/**
+ * 1.5.107: is this address the computer itself - localhost, 127.x.x.x, ::1, 0.0.0.0, a container's host?
+ * (src/providers.mjs holds the same words for the hub; smoke-fix-15107 keeps the two alike.)
+ */
+export function ownAddress(url) {
+  const text = String(url || '').trim();
+  if (!text) return false;
+  let host = '';
+  try { host = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `http://${text}`).hostname.toLowerCase(); } catch { return false; }
+  host = host.replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (host === 'localhost' || host.endsWith('.localhost') || host === 'host.docker.internal') return true;
+  if (host === '::1' || host === '::' || host === '0.0.0.0' || /^::ffff:7f[0-9a-f]{2}:/.test(host)) return true;
+  const m = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  return Boolean(m && m.slice(1).every((x) => Number(x) <= 255));
+}
+
+// The providers whose own address is the computer itself (the hub's presets say the same).
+const OWN_PROVIDERS = ['ollama', 'lmstudio'];
+
+/** 1.5.107: a model that lives on this computer (Ollama, LM Studio, anything at an address that is the computer itself). */
+export function localOnlyModel({ provider = '', baseUrl = '' } = {}) {
+  const address = String(baseUrl || '').trim();
+  return address ? ownAddress(address) : OWN_PROVIDERS.includes(String(provider || '').trim().toLowerCase());
+}
+
+/**
+ * 1.5.107: what of this computer's 其他模型 goes to another machine, and what is not that machine's to keep.
+ *   models  the ones to send - never one that lives on this computer itself
+ *   gone    ids the other machine may still hold from before and should let go: the ones that stay here
+ *           alone, and the ones deleted here (the lines of this computer's own audit log say which)
+ *   own     the names of the ones that stay here alone (said to the human)
+ */
+export function modelSyncPlan({ list = [], keys = {}, audit = '' } = {}) {
+  const rows = (Array.isArray(list) ? list : []).filter((p) => p?.id && p.provider && p.model);
+  const stays = rows.filter((p) => localOnlyModel(p));
+  const models = rows.filter((p) => !localOnlyModel(p)).map((p) => ({
+    id: p.id, label: p.label || '', provider: p.provider, baseUrl: p.baseUrl || '', model: p.model,
+    ...(typeof keys?.[p.id] === 'string' && keys[p.id] ? { apiKey: keys[p.id] } : {}),
+  }));
+  const sent = new Set(models.map((m) => String(m.id)));
+  const gone = new Set(stays.map((p) => String(p.id)));
+  for (const line of String(audit || '').split('\n')) {
+    if (!line.includes('"model.deleted"')) continue;
+    try { const r = JSON.parse(line); if (r?.kind === 'model.deleted' && r.id) gone.add(String(r.id)); } catch { /* a torn line */ }
+  }
+  return { models, gone: [...gone].filter((id) => !sent.has(id)).slice(-200), own: stays.map((p) => String(p.label || p.model)) };
+}

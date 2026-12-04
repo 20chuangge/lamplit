@@ -355,6 +355,8 @@ async function main() {
     await stage('1.5.106: said as published only after a look at the page, a file named without its folder is looked for before it is called missing', async () => (await import('./smoke-fix-15106.mjs')).fix15106Checks({ check, readText }));
     await stage('1.5.106: 「好」 to a bot\'s own 「要不要删？」 is the order at every way in, one yes on a card stands until that deletion is done, a refused card leaves nothing, the 📎 menu keeps to its button', async () => (await import('./smoke-yes-15106.mjs')).yes15106Checks({ check, readText }));
     await stage('1.5.106: what lies on top of a page - an open dialog, a menu just opened - is read first, in a real browser on a long page; a tick box is called by the words beside it', async () => (await import('./smoke-top-15106.mjs')).top15106Checks({ check, readText }));
+    // 1.5.107: two things the human saw on their own machines on 12-04.
+    await stage('1.5.107: a model deleted on the computer goes from the other machines too, one that lives on the computer is not copied; the machine menu shows each machine\'s own count of its bots', async () => (await import('./smoke-fix-15107.mjs')).fix15107Checks({ check, readText }));
     await stage('1.5.95: a scheduled draft is sent with one click, a hand-off always says how it stands, the board says what is at work', async () => (await import('./smoke-fix-1595.mjs')).fix1595Checks({ check, readText }));
     await stage('1.5.93: the step at hand can be stopped in words, the short line is not repeated', async () => (await import('./smoke-fix-1593.mjs')).fix1593Checks({ check, readText }));
     await stage('1.5.92: the bot offers the form itself, a service key goes where it is used, the reply is followed down', async () => (await import('./smoke-fix-1592.mjs')).fix1592Checks({ check, readText }));
@@ -8620,6 +8622,9 @@ async function scenarioMachinesAndPolicy({ approvals, toolsMod }) {
     const bad = await api('/api/attention/seen', { method: 'POST', body: { key: 'nope' } });
     const ok = await api('/api/attention/seen', { method: 'POST', body: { key: 'bot:chief' } });
     check('status: routes answer and check their input', r.status === 200 && typeof r.json?.needsYou === 'number' && bad.status === 400 && ok.status === 200);
+    // 1.5.107: a machine says how many bots it has (the machine menu on another machine's page shows this number, not what that machine remembers).
+    const botsHere = (await api('/api/bots')).json;
+    check('status (1.5.107): the answer carries how many bots this machine has, counted here', Array.isArray(botsHere) && botsHere.length > 0 && r.json?.bots === botsHere.length, JSON.stringify({ said: r.json?.bots, has: botsHere?.length }));
   }
   // Step 12: bots on different machines work together (a stand-in peer machine here).
   {

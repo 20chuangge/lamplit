@@ -2020,8 +2020,11 @@ route('POST', /^\/api\/models$/, async (_req, _res, { body, state }) => {
 
 //   POST   /api/models/sync      {models:[{id,label,provider,baseUrl,model,apiKey?}]}  同步到所有机器 (1.5.1)
 route('POST', /^\/api\/models\/sync$/, async (_req, _res, { body, state }) => {
-  const models = await modelsModule.upsertProfiles(body?.models);
-  await audit({ kind: 'model.synced', count: Array.isArray(body?.models) ? body.models.length : 0 });
+  // 1.5.107: `full` and `from` - the list is all the sender has, so what it deleted goes here too (models.mjs syncProfiles).
+  const synced = await modelsModule.syncProfiles(body?.models, { full: body?.full === true, from: body?.from, gone: body?.gone });
+  const models = synced.models;
+  await audit({ kind: 'model.synced', count: Array.isArray(body?.models) ? body.models.length : 0, ...(synced.removed.length ? { removed: synced.removed } : {}), ...(synced.kept.length ? { kept: synced.kept } : {}), ...(synced.skipped.length ? { skipped: synced.skipped } : {}) });
+  if (synced.removed.length) state.bus.emit({ type: 'roster.changed' });
   state.bus.emit({ type: 'settings.changed', section: 'model' });
   return { models };
 });
@@ -2069,7 +2072,11 @@ route('GET', /^\/api\/update$/, async (_req, _res, { query }) => {
 //   POST /api/attention/seen   {key}   the human is looking at that chat
 
 // notices (1.5.79): this machine's own warnings (balance, memory, disk) - the roster carries them to the page that shows every machine.
-route('GET', /^\/api\/attention$/, async (_req, _res, { state }) => ({ ...state.attention.snapshot(), notices: state.machineNotices?.() || [] }));
+// bots (1.5.107): how many bots this machine has, counted here. The machine menu shows this number - not what another machine remembers of this one.
+route('GET', /^\/api\/attention$/, async (_req, _res, { state }) => ({ ...state.attention.snapshot(), notices: state.machineNotices?.() || [], ...(await ownBotCount()) }));
+async function ownBotCount() {
+  try { return { bots: (await listBots()).filter((b) => b && b.id).length }; } catch { return {}; }
+}
 
 route('POST', /^\/api\/attention\/seen$/, async (_req, _res, { body, state }) => {
   if (!state.attention.seen(body?.key)) throw httpError(400, 'BAD_KEY', 'key must be bot:<id> or group:<id>');

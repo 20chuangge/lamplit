@@ -24,7 +24,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { pickDataDir } from './datadir.mjs';
 import { textMenuTemplate } from './textmenu.mjs';
 import { mayTalkInTheClear } from './guard.mjs';
-import { senderKind, mayUse, isProgramFile, firewallVerdict, firewallPlan, parseNetcheck, pushUpdateAddress, loginCookieNames, loginFromSetCookie, copiedLoginName, openInternetAddress } from './guard.mjs';
+import { senderKind, mayUse, isProgramFile, firewallVerdict, firewallPlan, parseNetcheck, pushUpdateAddress, loginCookieNames, loginFromSetCookie, copiedLoginName, openInternetAddress, ownAddress, localOnlyModel, modelSyncPlan } from './guard.mjs';
 import { readSecretJson } from './sealed.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1264,7 +1264,8 @@ handle('desk:machines-attention', async () => {
       const res = await net.fetch(`${base.replace(/\/+$/, '')}/api/attention`, { signal: AbortSignal.timeout(6000) });
       if (!res.ok) return { name: m.name, url: m.url, reachable: false };
       const a = await res.json();
-      return { name: m.name, url: m.url, reachable: true, needsYou: a.needsYou || 0, unread: a.unread || 0, working: a.working || 0 };
+      // bots (1.5.107): that machine's own count of its bots, for the machine menu.
+      return { name: m.name, url: m.url, reachable: true, needsYou: a.needsYou || 0, unread: a.unread || 0, working: a.working || 0, ...(Number.isFinite(a.bots) ? { bots: a.bots } : {}) };
     } catch {
       return { name: m.name, url: m.url, reachable: false };
     }
@@ -1531,16 +1532,19 @@ handle('desk:sync-model', async () => {
   if (!model.provider || model.provider === 'mock') {
     return { ok: false, error: L('这台电脑还没配置真实模型，先在本机的「设置 → 模型」里配好。', 'This computer has no real model yet; set one up under Settings → Model on this computer first.') };
   }
+  // 1.5.107: a default model that lives on this computer itself (Ollama, LM Studio, 127.x) stays here:
+  // at that address another machine finds only itself. Each of them keeps the default it has; the rest still goes.
+  const ownDefault = localOnlyModel(model);
   // The voice key rides along when this computer has one.
   let voice = null;
   try {
     const v = readSecretJson(path.join(HOME, 'data', 'voice.json'), masterKey());
-    if (v?.apiKey) voice = { baseUrl: v.baseUrl || '', model: v.model || '', apiKey: v.apiKey };
+    if (v?.apiKey && !ownAddress(v.baseUrl)) voice = { baseUrl: v.baseUrl || '', model: v.model || '', apiKey: v.apiKey };
   } catch { /* no voice key here */ }
   let vision = null;
   try {
     const v = readSecretJson(path.join(HOME, 'data', 'vision.json'), masterKey());
-    if (v?.apiKey) vision = { baseUrl: v.baseUrl || '', model: v.model || '', apiKey: v.apiKey };
+    if (v?.apiKey && !ownAddress(v.baseUrl)) vision = { baseUrl: v.baseUrl || '', model: v.model || '', apiKey: v.apiKey };
   } catch { /* no vision key here */ }
   // 生图 / 生视频 go along too (1.5.1): before, they reached the machines that
   // existed when they were saved, so a machine added later never had them.
@@ -1549,25 +1553,36 @@ handle('desk:sync-model', async () => {
     const m = readSecretJson(path.join(HOME, 'data', 'media.json'), masterKey()) || {};
     for (const kind of ['image', 'video']) {
       const one = m[kind];
-      if (one?.apiKey) media[kind] = { service: one.service || '', baseUrl: one.baseUrl || '', model: one.model || '', apiKey: one.apiKey };
+      if (one?.apiKey && !ownAddress(one.baseUrl)) media[kind] = { service: one.service || '', baseUrl: one.baseUrl || '', model: one.model || '', apiKey: one.apiKey };
     }
   } catch { /* no media keys here */ }
   // 其他模型 too (1.5.1), under the same ids, each with its own key when it has one.
   let extra = [];
-  try {
-    const list = JSON.parse(fs.readFileSync(path.join(HOME, 'config', 'models.json'), 'utf8'));
+  // 1.5.107: the whole list goes, under this computer's name, so that a model deleted here goes from the other
+  // machines too (it only ever added: three Ollama models deleted here stayed on both servers). The ones that
+  // live on this computer itself are not sent. `whole`: the list was read, or there is none - a list that
+  // cannot be read says nothing about what was deleted.
+  let whole = false;
+  let gone = [];
+  let ownModels = [];
+  let list = null;
+  try { list = JSON.parse(fs.readFileSync(path.join(HOME, 'config', 'models.json'), 'utf8')); } catch (err) { if (err?.code === 'ENOENT') list = []; }
+  if (Array.isArray(list)) {
     let keys = {};
     try { keys = readSecretJson(path.join(HOME, 'data', 'model-keys.json'), masterKey()) || {}; } catch { /* no own keys */ }
-    if (Array.isArray(list)) {
-      extra = list.filter((p) => p?.id && p.provider && p.model).map((p) => ({
-        id: p.id, label: p.label || '', provider: p.provider, baseUrl: p.baseUrl || '', model: p.model,
-        ...(typeof keys[p.id] === 'string' && keys[p.id] ? { apiKey: keys[p.id] } : {}),
-      }));
-    }
-  } catch { /* no other models here */ }
+    let lines = '';
+    try { lines = fs.readFileSync(path.join(HOME, 'data', 'audit.jsonl'), 'utf8'); } catch { /* nothing was deleted here yet */ }
+    const plan = modelSyncPlan({ list, keys, audit: lines });
+    extra = plan.models;
+    gone = plan.gone;
+    ownModels = plan.own;
+    whole = true;
+  }
+  const sender = whole ? await localMachineName() : '';
+  if (!sender) whole = false;
   const results = [];
   for (const machine of readMachines()) {
-    const r = await putToMachine(machine.url, '/api/settings', model);
+    const r = ownDefault ? { ok: true, error: '' } : await putToMachine(machine.url, '/api/settings', model);
     if (r.ok && voice) {
       const v = await putToMachine(machine.url, '/api/voice', voice);
       if (!v.ok) Object.assign(r, { ok: false, error: L(`语音：${v.error}`, `voice: ${v.error}`) });
@@ -1576,9 +1591,11 @@ handle('desk:sync-model', async () => {
       const v = await putToMachine(machine.url, '/api/vision', vision);
       if (!v.ok) Object.assign(r, { ok: false, error: L(`看图：${v.error}`, `vision: ${v.error}`) });
     }
-    if (r.ok && extra.length) {
+    if (r.ok && (extra.length || whole)) {
       // POST: the same helper, the route takes a POST (an older machine says 404: it gets them after its update).
-      const v = await putToMachine(machine.url, '/api/models/sync', { models: extra }, 'POST');
+      const v = whole
+        ? await putToMachine(machine.url, '/api/models/sync', { models: extra, full: true, from: sender, gone }, 'POST')
+        : await putToMachine(machine.url, '/api/models/sync', { models: extra }, 'POST');
       if (!v.ok && !/404/.test(v.error)) Object.assign(r, { ok: false, error: L(`其他模型：${v.error}`, `other models: ${v.error}`) });
     }
     for (const kind of Object.keys(media)) {
@@ -1588,7 +1605,7 @@ handle('desk:sync-model', async () => {
     }
     results.push({ name: machine.name, ...r });
   }
-  return { ok: true, model: `${model.provider} · ${model.model}`, voice: Boolean(voice), results };
+  return { ok: true, model: `${model.provider} · ${model.model}`, voice: Boolean(voice), results, ...(ownDefault ? { ownDefault: true } : {}), ...(ownModels.length ? { ownModels } : {}) };
 });
 
 // --- microphone for every machine -----------------------------------------
@@ -1849,7 +1866,8 @@ async function putToMachine(url, apiPath, body, method = 'PUT') {
 handle('desk:sync-config', async (_event, { path: apiPath = '', body = {} } = {}) => {
   if (!['/api/vision', '/api/voice', '/api/media/image', '/api/media/video'].includes(apiPath)) return { ok: false, error: 'bad path' };
   if (!body.apiKey) return { ok: false, error: L('没有密钥可同步', 'no key to sync') };
-  const targets = [{ name: L('本机', 'This computer'), url: localUrl() }, ...readMachines()];
+  // 1.5.107: a service at an address that is this computer itself stays on this computer.
+  const targets = [{ name: L('本机', 'This computer'), url: localUrl() }, ...(ownAddress(body.baseUrl) ? [] : readMachines())];
   const results = [];
   for (const machine of targets) {
     if (!machine.url) continue;
@@ -1861,7 +1879,7 @@ handle('desk:sync-config', async (_event, { path: apiPath = '', body = {} } = {}
 handle('desk:sync-voice', async (_event, voice = {}) => {
   const body = { baseUrl: String(voice.baseUrl || ''), model: String(voice.model || ''), apiKey: String(voice.apiKey || '') };
   if (!body.apiKey) return { ok: false, error: L('没有密钥可同步', 'no key to sync') };
-  const targets = [{ name: L('本机', 'This computer'), url: localUrl() }, ...readMachines()];
+  const targets = [{ name: L('本机', 'This computer'), url: localUrl() }, ...(ownAddress(body.baseUrl) ? [] : readMachines())];
   const results = [];
   for (const machine of targets) {
     if (!machine.url) continue;

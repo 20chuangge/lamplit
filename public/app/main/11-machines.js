@@ -286,7 +286,7 @@ function renderMachineMenu() {
   }
   menu.innerHTML = rows.map((m) => `
     <button type="button" role="menuitem" class="mm-item ${m.current ? 'current' : ''}" ${m.url !== undefined ? `data-machine="${escapeHtml(m.url)}"` : ''} ${m.view ? `data-view="${m.view}"` : ''}>
-      <b>${escapeHtml(m.name)}</b>${m.url !== undefined && !m.off ? machineAttLabel(m.url) : ''}<small class="mm-sub">${m.subHtml || escapeHtml(m.sub)}</small>${m.view === 'all' ? '' : machineOverviewHtml(m.name, { note: false })}
+      <b>${escapeHtml(m.name)}</b>${m.url !== undefined && !m.off ? machineAttLabel(m.url) : ''}<small class="mm-sub">${m.subHtml || escapeHtml(m.sub)}</small>${m.view === 'all' ? '' : machineMenuMeta(m.name, m.url, m.url ? m.url === machineBridge.current : Boolean(machineBridge.local))}
     </button>`).join('')
     + '<div class="menu-sep"></div><button type="button" role="menuitem" data-machine-add="1">添加一台机器…</button>';
 }

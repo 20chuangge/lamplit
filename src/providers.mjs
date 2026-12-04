@@ -263,3 +263,28 @@ export async function fetchProviderModels({ provider, baseUrl, apiKey, fetchImpl
   const ids = raw.map((m) => String(m?.id || m?.name || '').replace(/^models\//, '')).filter((id) => id && !NOT_CHAT.test(id));
   return { models: [...new Set(ids)].slice(0, 300) };
 }
+
+/**
+ * 1.5.107: is this address the machine itself - localhost, 127.x.x.x, ::1, 0.0.0.0, a container's host?
+ * (desktop/guard.mjs holds the same words for the desktop shell; smoke-fix-15107 keeps the two alike.)
+ */
+export function ownAddress(url) {
+  const text = String(url || '').trim();
+  if (!text) return false;
+  let host = '';
+  try { host = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `http://${text}`).hostname.toLowerCase(); } catch { return false; }
+  host = host.replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (host === 'localhost' || host.endsWith('.localhost') || host === 'host.docker.internal') return true;
+  if (host === '::1' || host === '::' || host === '0.0.0.0' || /^::ffff:7f[0-9a-f]{2}:/.test(host)) return true;
+  const m = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  return Boolean(m && m.slice(1).every((x) => Number(x) <= 255));
+}
+
+/**
+ * 1.5.107: a model that lives on the machine it was set up on (Ollama, LM Studio, anything at an address
+ * that is the machine itself). It is not another machine's to have: there the same address is that other
+ * machine, where nothing of the kind answers. No address given: the provider's own.
+ */
+export function localOnlyModel({ provider = '', baseUrl = '' } = {}) {
+  return ownAddress(String(baseUrl || '').trim() || PROVIDER_PRESETS[String(provider || '').trim().toLowerCase()]?.baseUrl || '');
+}

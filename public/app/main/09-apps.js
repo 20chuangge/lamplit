@@ -1574,7 +1574,7 @@ async function saveSettings() {
       const failed = (res?.results || []).filter((r) => !r.ok);
       if (!res?.ok) setStatus('bad', `已保存；同步到其他机器失败：${res?.error || '未知原因'}`);
       else if (failed.length) setStatus('bad', `已保存；没同步上：${failed.map((r) => `${r.name}（${r.error}）`).join('、')}`);
-      else setStatus('ok', '已保存，并同步到所有机器。');
+      else setStatus('ok', res.ownDefault ? '已保存。这个模型是这台电脑自己的，没有同步给别的机器。' : '已保存，并同步到所有机器。');
     }
   } catch (err) {
     if (err.status === 401) return;

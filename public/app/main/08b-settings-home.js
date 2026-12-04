@@ -164,3 +164,19 @@ function renderSettingsHome() {
     api('/api/usage?days=30').then((u) => { settingsHomeUi.usage = u; if ($('sec-home')?.classList.contains('active')) renderSettingsHome(); }).catch(() => {});
   }
 }
+
+/* --- 1.5.107: 「同步到所有机器」 - what it says, and a deletion that goes along (here: 08-settings.js is at its cap) --- */
+/** The line under the button: where it went, what stayed on this computer (a model that lives here is not copied), what failed. */
+function syncNoteWords(res, done, failed) {
+  return [
+    done.length && res.ownDefault ? `默认模型 ${res.model} 是这台电脑自己的，没有同步给别的机器；其余设置已同步到：${done.join('、')}` : '',
+    done.length && !res.ownDefault ? (res.voice ? `已同步 ${res.model} 和语音密钥到：${done.join('、')}` : `已同步 ${res.model} 到：${done.join('、')}`) : '',
+    res.ownModels?.length ? `只留在这台电脑的本机模型：${res.ownModels.join('、')}` : '',
+    failed.length ? `没同步上：${failed.join('、')}` : '',
+  ].filter(Boolean).join('；');
+}
+
+/** A model deleted on this computer goes from the other machines too (one a bot there uses stays there). */
+function shareModelList() {
+  if (machineBridge?.local && (machineBridge.machines || []).length && window.desk?.syncModel) window.desk.syncModel().catch(() => {});
+}

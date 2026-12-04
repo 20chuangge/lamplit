@@ -771,11 +771,8 @@ async function syncModelToMachines() {
     }
     const done = res.results.filter((r) => r.ok).map((r) => r.name);
     const failed = res.results.filter((r) => !r.ok).map((r) => `${r.name}（${r.error}）`);
-    note.textContent = [
-      done.length ? (res.voice ? `已同步 ${res.model} 和语音密钥到：${done.join('、')}` : `已同步 ${res.model} 到：${done.join('、')}`) : '',
-      failed.length ? `没同步上：${failed.join('、')}` : '',
-    ].filter(Boolean).join('；');
-    toast(failed.length ? '有机器没同步上' : '模型已同步到所有机器', Boolean(failed.length));
+    note.textContent = syncNoteWords(res, done, failed);
+    toast(failed.length ? '有机器没同步上' : (res.ownDefault ? '本机模型只留在这台电脑，其余已同步' : '模型已同步到所有机器'), Boolean(failed.length));
   } catch (err) {
     note.hidden = false;
     note.textContent = `同步失败：${err.message}`;
@@ -1493,7 +1490,7 @@ function renderModels() {
     key.addEventListener('click', () => { form.hidden = !form.hidden; });
     del.addEventListener('click', async () => {
       if (!del.dataset.armed) { del.dataset.armed = '1'; del.textContent = users.length ? '再点一次（在用的助手会改回默认）' : '再点一次删除'; return; }
-      try { await api(`/api/models/${encodeURIComponent(m.id)}`, { method: 'DELETE' }); toast(`已删除「${m.label}」`); loadModels(); } catch (err) { toast(`删除失败：${err.message}`, true); }
+      try { await api(`/api/models/${encodeURIComponent(m.id)}`, { method: 'DELETE' }); toast(`已删除「${m.label}」`); loadModels(); shareModelList(); } catch (err) { toast(`删除失败：${err.message}`, true); }
     });
     box.appendChild(row);
   }
@@ -1638,7 +1635,7 @@ async function addPickedModels() {
   if (added && machineBridge?.local && (machineBridge.machines || []).length && window.desk?.syncModel) {
     modelNote(`已添加 ${added} 个，正在同步到所有机器…`);
     const res = await window.desk.syncModel().catch((err) => ({ ok: false, error: err.message }));
-    synced = res?.ok ? '，并同步到了所有机器' : `；同步到其他机器失败：${res?.error || '未知原因'}`;
+    synced = res?.ok ? (res.ownModels?.length ? '，并同步到了所有机器（本机模型只留在这台电脑）' : '，并同步到了所有机器') : `；同步到其他机器失败：${res?.error || '未知原因'}`;
   }
   modelNote(failed.length ? `添加了 ${added} 个${synced}；没成功：${failed.join('、')}` : `添加了 ${added} 个模型${synced}。可以在每个助手的设置里给它选一个。`, Boolean(failed.length));
   if (added) $('mp-apikey').value = '';

@@ -87,7 +87,8 @@ function machineTally(name) {
   const items = [...m.groups, ...m.bots];
   return {
     online: m.online,
-    bots: m.bots.length,
+    // 1.5.107: a machine that is off has no number: what is remembered of it may be old, or nothing at all (「0 个助手」).
+    bots: m.online ? m.bots.length : null,
     needs: m.online ? items.filter((i) => chatWaits(attentionItem(i.key))).length : 0,
     working: m.online ? items.filter((i) => chatWorks(attentionItem(i.key))).length : 0,
   };
@@ -97,7 +98,7 @@ function machineTally(name) {
 function machineOverview(name) {
   const t = machineTally(name);
   const note = machineNotesUi?.notes?.[name]?.note || '';
-  const counts = t ? [`${t.bots} 个助手`, t.needs ? `${t.needs} 件等你` : '', t.working ? `${t.working} 个在做` : ''].filter(Boolean).join(' · ') : '';
+  const counts = t ? [t.bots == null ? '' : `${t.bots} 个助手`, t.needs ? `${t.needs} 件等你` : '', t.working ? `${t.working} 个在做` : ''].filter(Boolean).join(' · ') : '';
   return { note: note ? shortNote(note, 26) : '', counts, online: t ? t.online : true };
 }
 
@@ -107,6 +108,22 @@ function machineOverviewHtml(name, { note = true } = {}) {
   const o = machineOverview(name);
   const parts = [note ? o.note : '', o.counts].filter(Boolean);
   return parts.length ? `<small class="mm-meta">${escapeHtml(parts.join(' · '))}</small>` : '';
+}
+
+/**
+ * 1.5.107: a row of the desktop app's machine menu - each machine's number comes from that machine itself.
+ * The machine on screen counts from its own page. Any other is asked by this app directly (the desktop shell
+ * reaches every machine: state.otherMachines), not read from what the machine on screen knows of it: seen from
+ * a server, this computer had 0 bots on one page and an old number on another. A machine that did not answer
+ * has no number.
+ */
+function machineMenuMeta(name, url, shown) {
+  const seen = machineTally(shown ? rosterChats().find((x) => x.self)?.machine : name);
+  const own = shown ? null : (state.otherMachines || []).find((x) => x.url === (url || 'local'));
+  let bots = seen ? seen.bots : null;
+  if (own) bots = own.reachable === false ? null : (Number.isFinite(own.bots) ? own.bots : bots);
+  const words = [bots == null ? '' : `${bots} 个助手`, seen?.needs ? `${seen.needs} 件等你` : '', seen?.working ? `${seen.working} 个在做` : ''].filter(Boolean).join(' · ');
+  return words ? `<small class="mm-meta">${escapeHtml(words)}</small>` : '';
 }
 
 /* --- the header's 「N 个操作等你确认」: the chat on screen only -------------- */

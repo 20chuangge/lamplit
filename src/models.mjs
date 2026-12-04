@@ -11,7 +11,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { P, readJson, writeJsonAtomic } from './store.mjs';
 import { validateSettings, createModelFromSettings, hasKey, loadSettings, loadSecret } from './settings.mjs';
-import { providerNeedsKey } from './providers.mjs';
+import { providerNeedsKey, localOnlyModel } from './providers.mjs';
 
 const MAX_PROFILES = 20;
 const profilesFile = () => path.join(path.dirname(P.settingsFile), 'models.json');
@@ -98,21 +98,63 @@ export async function saveProfile({ id, label, provider, baseUrl, model, apiKey 
  * bot that picked one finds it on every machine. Adds or updates; models only
  * this machine has stay. A key comes along when this computer has its own.
  */
-export async function upsertProfiles(list = []) {
+export async function upsertProfiles(list = [], how = {}) {
+  return (await syncProfiles(list, how)).models;
+}
+
+/**
+ * 1.5.107: the same, and what the sender no longer has goes too. Before, a model deleted on the
+ * computer stayed on every other machine for good, and its Ollama models were copied to servers
+ * where nothing answers at that address.
+ *  - A model whose address is the sender itself (Ollama, LM Studio, 127.x) is not taken.
+ *  - What comes is marked with the sender's name (`syncedFrom`). With `full` the list is all the
+ *    sender has: a model marked as its own that is not in it any more is deleted here too - unless
+ *    a bot here uses it (it stays until that bot lets go).
+ *  - `gone`: ids the sender says it deleted, or keeps to itself. A model that came before there
+ *    were marks has none: it goes only when the sender names it so and this machine's own audit
+ *    log never saw it added or changed here.
+ * A model added on this machine under an id of its own, or synced from another machine, is never touched.
+ * -> {models, removed, kept, skipped}
+ */
+export async function syncProfiles(list = [], { full = false, from = '', gone = [] } = {}) {
   const profiles = await listProfiles();
   const keys = await readKeys();
   let changedKeys = false;
+  const sender = String(from || '').trim().slice(0, 60);
+  const sent = new Set();
+  const skipped = [];
   for (const item of (Array.isArray(list) ? list : []).slice(0, MAX_PROFILES)) {
     const id = slug(item?.id);
     if (!id) continue;
     const clean = validateSettings({ provider: item.provider, baseUrl: item.baseUrl, model: item.model });
     if (clean.provider === 'mock') continue;
-    const next = { id, label: String(item.label || '').trim().slice(0, 40) || clean.model, provider: clean.provider, baseUrl: clean.baseUrl, model: clean.model };
+    if (localOnlyModel(clean)) { skipped.push(id); continue; }
+    sent.add(id);
     const i = profiles.findIndex((p) => p.id === id);
+    const mark = sender || (i >= 0 ? profiles[i].syncedFrom : '') || '';
+    const next = { id, label: String(item.label || '').trim().slice(0, 40) || clean.model, provider: clean.provider, baseUrl: clean.baseUrl, model: clean.model, ...(mark ? { syncedFrom: mark } : {}) };
     if (i >= 0) profiles[i] = next;
     else if (profiles.length < MAX_PROFILES) profiles.push(next);
     else continue;
     if (typeof item.apiKey === 'string' && item.apiKey.trim()) { keys[id] = item.apiKey.trim(); changedKeys = true; }
+  }
+  const removed = [];
+  const kept = [];
+  if (full === true && sender) {
+    const named = new Set((Array.isArray(gone) ? gone : []).slice(0, 400).map((x) => slug(x)).filter(Boolean));
+    const old = profiles.filter((p) => !sent.has(p.id) && (p.syncedFrom === sender || (!p.syncedFrom && named.has(p.id))));
+    if (old.length) {
+      const here = old.some((p) => !p.syncedFrom) ? await savedHere() : null;
+      const busy = await usedByBots();
+      for (const p of old) {
+        // No mark: only when this machine can tell that it never added or changed it itself.
+        if (!p.syncedFrom && (!here || here.has(p.id))) continue;
+        if (!busy || busy.has(p.id)) { kept.push(p.id); continue; }
+        profiles.splice(profiles.indexOf(p), 1);
+        if (p.id in keys) { delete keys[p.id]; changedKeys = true; }
+        removed.push(p.id);
+      }
+    }
   }
   await writeJsonAtomic(profilesFile(), profiles);
   if (changedKeys) {
@@ -120,7 +162,27 @@ export async function upsertProfiles(list = []) {
     try { await fsp.chmod(keysFile(), 0o600); } catch { /* Windows */ }
   }
   invalidate();
-  return publicProfiles();
+  return { models: await publicProfiles(), removed, kept, skipped };
+}
+
+/** The models a bot on this machine has picked. null: could not tell (then nothing is deleted). */
+async function usedByBots() {
+  try {
+    const { listBots } = await import('./bots.mjs');
+    return new Set((await listBots()).map((b) => String(b?.model || '')).filter(Boolean));
+  } catch { return null; }
+}
+
+/** The models this machine's own audit log saw added or changed here (model.saved). null: could not tell. */
+async function savedHere() {
+  try {
+    const out = new Set();
+    for (const line of (await fsp.readFile(P.auditFile, 'utf8')).split('\n')) {
+      if (!line.includes('"model.saved"')) continue;
+      try { const r = JSON.parse(line); if (r?.kind === 'model.saved' && r.id) out.add(String(r.id)); } catch { /* a torn line */ }
+    }
+    return out;
+  } catch { return null; }
 }
 
 export async function deleteProfile(id) {

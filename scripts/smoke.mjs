@@ -43,6 +43,8 @@ async function until(cond, ms = 5000) {
 async function readText(rel) {
   // The app page is split into files (ENG-04): checks read it as one text.
   if (rel === '../public/index.html') return (await import('./page-source.mjs')).pageSource(path.join(REPO, 'public'));
+  // 1.5.104: the chat part was split at its cap; a check written for it reads it with its tail (05a-tools.js), as the page joins them.
+  if (rel === '../public/app/main/05-chat.js') return (await import('./page-source.mjs')).chatPartText(path.join(REPO, 'public'));
   return (await fsp.readFile(new URL(rel, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
 }
 
@@ -348,6 +350,7 @@ async function main() {
     await stage('1.5.101: a typed 「发」 answers the one draft that waits - in the chat or in the group -, a waiting draft holds up nothing, a model that gave no answer is asked again, a click sees what lies on top, the time of day comes with the message', async () => (await import('./smoke-fix-15101.mjs')).fix15101Checks({ check, readText }));
     await stage('1.5.102: one door for the human\'s own words - each rule (发, 等一下, 删掉重发, the draft card) at each way in (chat, at work, group, mate, Feishu, board, another machine) -, two writes of one file in one instant', async () => (await import('./smoke-door-15102.mjs')).door15102Checks({ check, readText }));
     await stage('1.5.103: every kind of control on a page of its own, worked with the browser tools in a real browser - upload buttons and drop areas, editors in frames, the boxes a page puts up itself, dates and times, lists of choices, sliders, lists that load more', async () => (await import('./smoke-widgets-15103.mjs')).widgets15103Checks({ check, readText, skip }));
+    await stage('1.5.104: a turn that ends without the model\'s words says where it stopped, the waiting line goes with its card, an empty look is asked for again, a killed command says why, the chat part has room', async () => (await import('./smoke-fix-15104.mjs')).fix15104Checks({ check, readText }));
     await stage('1.5.95: a scheduled draft is sent with one click, a hand-off always says how it stands, the board says what is at work', async () => (await import('./smoke-fix-1595.mjs')).fix1595Checks({ check, readText }));
     await stage('1.5.93: the step at hand can be stopped in words, the short line is not repeated', async () => (await import('./smoke-fix-1593.mjs')).fix1593Checks({ check, readText }));
     await stage('1.5.92: the bot offers the form itself, a service key goes where it is used, the reply is followed down', async () => (await import('./smoke-fix-1592.mjs')).fix1592Checks({ check, readText }));
@@ -7538,12 +7541,13 @@ async function scenarioV163() {
   // 1.5.59: a 16th, 11a-network.js (网络诊断, the two relays, 体检), split from 11-machines.js at its cap; a 17th, 04b-sidebar.js (the sidebar's filters, redesign step 4).
   // 1.5.61: 04c-order.js (the sidebar's stable order) and 08b-settings-home.js (the settings home).
   // 1.5.64: 05b-folder.js (folder upload), after chat.
-  check('ENG-04b split: the page script is 20 files by feature (core, avatars, groups, bots, sidebar, order, chat, folder upload, live, skills, cards, settings, settings home, apps, computer, machines, network, lamp, wiring, backup), none over 2 000 lines; the old main.js is gone',
-    PS.MAIN_PARTS.length === 20 && JSON.stringify(tags) === JSON.stringify(PS.MAIN_PARTS) && sizes.every((n) => n < 2000)
+  // 1.5.104: 05a-tools.js (a tool call in the chat: names, descriptions, the takeover card, the chip), split from 05-chat.js at its cap.
+  check('ENG-04b split: the page script is 21 files by feature (core, avatars, groups, bots, sidebar, order, chat, tool calls, folder upload, live, skills, cards, settings, settings home, apps, computer, machines, network, lamp, wiring, backup), none over 2 000 lines; the old main.js is gone',
+    PS.MAIN_PARTS.length === 21 && JSON.stringify(tags) === JSON.stringify(PS.MAIN_PARTS) && sizes.every((n) => n < 2000)
     && !fsx.existsSync(path.join(pub, 'app', 'main.js')) && !raw.includes('type="module"'), JSON.stringify(sizes));
   const order = (await import('./check-page-parts.mjs')).checkPageParts(pub);
   check('ENG-04b split: load-time code never needs a later part, no name is declared twice, nothing clashes with the browser (scripts/check-page-parts.mjs)',
-    !order.skipped && order.problems.length === 0 && order.parts === 20, JSON.stringify(order.skipped || order.problems.slice(0, 5)));
+    !order.skipped && order.problems.length === 0 && order.parts === 21, JSON.stringify(order.skipped || order.problems.slice(0, 5)));
   const auth = await import('../src/auth.mjs');
   const part = await fetch(`${base}/app/main/05-chat.js`);
   const body = await part.text();
@@ -7754,7 +7758,7 @@ async function scenarioV160() {
   const whole = PS.pageSource(path.join(REPO, 'public'));
   const i18n = await readText('../scripts/check-i18n.mjs');
   check('ENG-04 checks: the self-tests and the English check read the split page as one text (every part present, in page order)',
-    PS.PAGE_PARTS.length === 24 && whole.includes('<style>') // 1.5.56: + 11b-lamp.js; 1.5.58: + 07b-cards.js; 1.5.59: + 11a-network.js, 04b-sidebar.js; 1.5.61: + 04c-order.js, 08b-settings-home.js; 1.5.64: + 05b-folder.js && whole.includes('<script type="module">') && whole.indexOf('</style>') < whole.indexOf('<script type="module">')
+    PS.PAGE_PARTS.length === 25 && whole.includes('<style>') // 1.5.56: + 11b-lamp.js; 1.5.58: + 07b-cards.js; 1.5.59: + 11a-network.js, 04b-sidebar.js; 1.5.61: + 04c-order.js, 08b-settings-home.js; 1.5.64: + 05b-folder.js && whole.includes('<script type="module">') && whole.indexOf('</style>') < whole.indexOf('<script type="module">')
     && i18n.includes("import { pageSource } from './page-source.mjs';") && (await readText('../public/index.html')) === whole);
 
   const auth = await import('../src/auth.mjs');

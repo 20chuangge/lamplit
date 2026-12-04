@@ -153,6 +153,10 @@ export function servedModel(baseUrl, model) {
   return RETIRED_MODELS[host]?.[String(model || '').trim()] || model;
 }
 
+/** Room for the answer; the second ask after an empty one gets more (1.5.104). */
+export const VISION_MAX_TOKENS = 1500;
+export const VISION_MAX_TOKENS_AGAIN = 4000;
+
 /** Ask the vision model about one image. -> {text, model, latencyMs} */
 export async function describeImage(service, bytes, mime, question, { timeoutMs = 150000, fetchImpl = fetch } = {}) {
   if (!service) {
@@ -168,31 +172,34 @@ export async function describeImage(service, bytes, mime, question, { timeoutMs 
   let detail = '';
   let used = service.model;
   const queue = modelsToTry(service.baseUrl, service.model);
+  const ask = async (model, maxTokens) => {
+    try {
+      return await fetchImpl(`${service.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${service.apiKey}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          max_tokens: maxTokens,
+          temperature: 0.2,
+          messages: [{
+            role: 'user',
+            content: [
+              { type: 'image_url', image_url: { url: `data:${mime};base64,${Buffer.from(bytes).toString('base64')}` } },
+              { type: 'text', text: prompt },
+            ],
+          }],
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (err) {
+      throw visionError(502, 'VISION_UNREACHABLE', `连不上看图模型：${err.name === 'TimeoutError' ? '超时' : err.message}`);
+    }
+  };
   for (const [at, model] of queue.entries()) {
   // What a maker refused once is not asked again while this hub runs (each look would pay the round trip).
   if (REFUSED.has(`${service.baseUrl}|${model}`) && at < queue.length - 1) continue;
   used = model;
-  try {
-    res = await fetchImpl(`${service.baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${service.apiKey}`, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        model,
-        max_tokens: 1500,
-        temperature: 0.2,
-        messages: [{
-          role: 'user',
-          content: [
-            { type: 'image_url', image_url: { url: `data:${mime};base64,${Buffer.from(bytes).toString('base64')}` } },
-            { type: 'text', text: prompt },
-          ],
-        }],
-      }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch (err) {
-    throw visionError(502, 'VISION_UNREACHABLE', `连不上看图模型：${err.name === 'TimeoutError' ? '超时' : err.message}`);
-  }
+  res = await ask(model, VISION_MAX_TOKENS);
   raw = await res.text();
   if (res.ok) break;
   detail = raw.slice(0, 200);
@@ -212,12 +219,25 @@ export async function describeImage(service, bytes, mime, question, { timeoutMs 
   }
   let text = '';
   let usage = null;
-  try {
-    const json = JSON.parse(raw);
-    text = String(json.choices?.[0]?.message?.content || '');
-    // Its tokens, for the cost page (1.5.50, B5).
-    usage = json.usage && typeof json.usage === 'object' ? json.usage : null;
-  } catch { text = ''; }
-  if (!text.trim()) throw visionError(502, 'VISION_EMPTY', '看图模型没有返回内容');
+  let cut = false;
+  const readAnswer = () => {
+    try {
+      const json = JSON.parse(raw);
+      text = String(json.choices?.[0]?.message?.content || '');
+      // Out of room before a word of the answer (a model that thinks first spends the room on thinking).
+      cut = json.choices?.[0]?.finish_reason === 'length';
+      // Its tokens, for the cost page (1.5.50, B5): both asks when it was asked twice.
+      const u = json.usage && typeof json.usage === 'object' ? json.usage : null;
+      if (u && usage) { usage = { ...usage }; for (const k of Object.keys(u)) if (typeof u[k] === 'number') usage[k] = (Number(usage[k]) || 0) + u[k]; } else usage = u || usage;
+    } catch { text = ''; }
+  };
+  readAnswer();
+  // 1.5.104: an answer with nothing in it is asked for once more, with more room (12-03, twice in one day on two
+  // machines: 「看图模型没有返回内容」 and the bot went on without having seen the page). A second empty one is said.
+  if (!text.trim()) {
+    const again = await ask(used, VISION_MAX_TOKENS_AGAIN);
+    if (again.ok) { raw = await again.text(); readAnswer(); }
+  }
+  if (!text.trim()) throw visionError(502, 'VISION_EMPTY', `看图模型没有返回内容（问了两次${cut ? '，都是输出上限用完了还没开始回答' : ''}）`);
   return { text: text.trim(), model: used === servedModel(service.baseUrl, service.model) ? service.model : used, latencyMs: Date.now() - started, usage };
 }

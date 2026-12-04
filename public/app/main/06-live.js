@@ -28,6 +28,7 @@ async function send() {
   draftForget(); // 1.5.94: sent - this chat has no draft any more
   closeSidebar();
   dropNextSteps();
+  staleStatusGone(true); // 1.5.104: the last turn's 「已暂停…」 / 「超时了…」 is not said above the human's new words
 
   // Optimistic user bubble; the authoritative reload happens on turn.end.
   if (messagesEl.querySelector('.empty')) messagesEl.innerHTML = '';
@@ -552,6 +553,7 @@ function showTyping(botId, label = '正在处理…') {
   if (messagesEl.lastElementChild !== row) messagesEl.appendChild(row);
   // At work again: the first things to try and the next-step buttons are not for now (1.5.58).
   messagesEl.querySelectorAll('.starter-row, .starter-tip, .next-steps').forEach((n) => n.remove());
+  staleStatusGone(true); // 1.5.104: nor the last turn's result line, whoever started this work (a card's button, a schedule, another machine)
   row.querySelector('.typing-label').textContent = label;
   // In a group: the face of the bot at work, so the human sees who is busy.
   const who = row.querySelector('.typing-who');
@@ -664,6 +666,7 @@ function onTurnEnd(ev) {
     loadActivity();
     return;
   }
+  if (ev.status === 'needs_approval') state.cardAskedAt = Date.now(); // 1.5.104: its card is on a list read after now
   state.messages.push({ role: 'status', status: ev.status, summary: ev.summary, id: `s-${ev.turnId}` });
   loadMessages();
   loadActivity();
@@ -1099,6 +1102,7 @@ async function decide(approvalId, decision, note, card, approve, deny, remember 
  * A click opens the inbox when another machine is waiting, else this machine's card.
  */
 function updateApprovalsPill() {
+  staleStatusGone(); // 1.5.104: a card answered here or elsewhere, or expired - 「已暂停 · 等你批准」 goes with it
   const pill = $('approvals-pill');
   if (!pill) return;
   // The chat on screen only (1.5.59): its bot's cards, or its members' in a group. What waits in
@@ -1121,6 +1125,7 @@ async function refreshPendingApprovals() {
   const before = (state.approvals || []).map((a) => a.id).join();
   try {
     state.approvals = await api('/api/approvals?status=pending');
+    state.approvalsReadAt = Date.now(); // 1.5.104: an empty list read after a turn stopped to ask means its card is answered
   } catch {
     return;
   }
@@ -1265,6 +1270,7 @@ async function refreshInbox({ notify = true } = {}) {
   const before = new Set((state.inbox.items || []).map(inboxKey));
   const first = !state.inbox.loaded;
   state.inbox = { items: Array.isArray(data?.items) ? data.items : [], missing: Array.isArray(data?.missing) ? data.missing : [], loaded: true };
+  state.inboxReadAt = Date.now(); // 1.5.104
   if (notify && !first) {
     for (const item of state.inbox.items) {
       if (before.has(inboxKey(item))) continue;

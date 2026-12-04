@@ -901,6 +901,26 @@ export function tellsToDo(text) {
 /** How many steps into a job with no checklist the bot is asked to make one (1.5.97). */
 export const BOARD_AT_STEP = 5;
 export const boardNote = (steps) => `（系统）这件事已经做了 ${steps} 步，还没有任务清单，用户看不到你做到哪了。现在先调用 task_plan 把这件事的步骤列出来（已经做完的也写进去，列完马上用 task_step 标成 done），然后接着做。只差一两步就做完的话不用列，直接做完。`;
+/**
+ * 1.5.104: where a turn stopped, from its own record - for a turn that ends without the model's words (out of
+ * time, nothing came back at the end). What went out is named first: the human must know a reply or a post is
+ * already out there before saying 「继续」.
+ */
+export function whereItStopped(receipts) {
+  const done = (receipts || []).filter((r) => r && !r.carried && r.ok !== false && r.did);
+  const sent = done.filter((r) => r.out).slice(-3).map((r) => r.did);
+  const last = done.slice(-3).map((r) => r.did).filter((d) => !sent.includes(d));
+  return `${sent.length ? `已经发出去的：${sent.join('；')}。` : ''}${last.length ? `最后几步：${last.join(' → ')}。` : ''}`;
+}
+/** The turn used up its time (1.5.104; 12-03: 「超时了 - Turn hit its 1800s budget after 81 step(s).」 in a Chinese chat). */
+export function timeUpLine(maxTurnMs, steps, receipts) {
+  const mins = Math.max(1, Math.round((Number(maxTurnMs) || 0) / 60000));
+  return `这一轮做满了 ${mins} 分钟的上限（做了 ${steps} 步），没做完，先停在这里。${whereItStopped(receipts)}回一句「继续」我接着做。`;
+}
+/** Steps were done, then the model handed nothing back however it was asked (1.5.104). Begins like every model error. */
+export function noAnswerLine(steps, receipts) {
+  return `模型出错了：做了 ${steps} 步之后没有交回结果，再问也是空的，这一轮停在了这里，有没有做完我说不准。${whereItStopped(receipts)}回一句「继续」，我先看现在的情况再接着做。`;
+}
 export function asksSomething(text) {
   const t = String(text || '').replace(/\[附件\][\s\S]*$/, '').trim();
   if (!t) return false;
@@ -3102,7 +3122,7 @@ export class AgentRuntime {
         }
         if (Date.now() > deadline) {
           status = 'timeout';
-          summary = `Turn hit its ${Math.round(maxTurnMs / 1000)}s budget after ${steps} step(s).`;
+          summary = timeUpLine(maxTurnMs, steps, receipts); // 1.5.104: in the human's language, with where it stopped
           break;
         }
 
@@ -3284,6 +3304,15 @@ export class AgentRuntime {
           });
           summary = response.content?.trim() || '(no answer)';
           finished = true;
+          // 1.5.104: asked again and still nothing, after steps were done (12-03 21:16, a nightly run: sixteen minutes on
+          // a site, a reply sent there, then 「(no answer)」 kept as a success and not a word to the human). It did not
+          // end well: said so with where it stopped, and kept for a 「继续」. Not when it already told the human itself.
+          if (summary === '(no answer)' && steps > 0 && !live.toldText) {
+            status = 'failed';
+            summary = noAnswerLine(steps, receipts);
+            this.bus.emit({ type: 'error', ...baseEvent, message: summary });
+            break;
+          }
           // The model sometimes copies an earlier "需要你接管一下屏幕…点「接管屏幕」"
           // reply instead of calling request_takeover, which leaves no button.
           // That sentence only ever comes from our own template, so honour it.

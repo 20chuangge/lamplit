@@ -221,6 +221,12 @@ export function optionLikePath(p) {
   return String(p || '').split(/[\\/]+/).some((part) => /^-/.test(part));
 }
 
+/** What a command that ran out of its time is told (1.5.104). */
+export function shellTimeoutHint(timeoutMs) {
+  const secs = Math.round(Math.max(1000, Number(timeoutMs) || 30000) / 1000);
+  return `Killed: it ran longer than its ${secs} s. A command that needs longer takes timeoutMs (up to 120000). To wait for something on a web page do not sleep here: browser_snapshot with wait_for / wait_gone waits for the words to come or go.`;
+}
+
 function runShellCommand(command, { cwd, timeoutMs, signal, maxOutput = MAX_SHELL_OUTPUT, sandbox = null, runner = null }) {
   if (process.platform === 'win32') command = windowsShellFix(command);
   return new Promise((resolve) => {
@@ -318,6 +324,8 @@ function runShellCommand(command, { cwd, timeoutMs, signal, maxOutput = MAX_SHEL
         exitCode,
         signal: exitSignal || null,
         timedOut,
+        // 1.5.104: why it was killed and what to do instead (12-03: 「sleep 40」 to wait for an upload, killed at 30 s without a word).
+        ...(timedOut ? { hint: shellTimeoutHint(timeoutMs) } : {}),
         stdout: truncate(text('stdout'), maxOutput).text,
         stderr: truncate(text('stderr'), maxOutput).text,
         truncated,

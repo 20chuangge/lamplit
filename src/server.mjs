@@ -107,7 +107,7 @@ import { createXAccount, X_DEVELOPER_URL } from './xpost.mjs';
 import { createMachineNotes, suggestNote, machinesPrompt } from './machinenotes.mjs';
 import { readOrder, writeOrder } from './rosterorder.mjs';
 import { createAdjustments, undoAdjust, undoNote } from './adjust.mjs';
-import { buildNudge } from './nudge.mjs';
+import { buildNudge, sortResults, moneyNotices } from './nudge.mjs';
 import { createInitiative } from './initiative.mjs';
 import { createTailscale, authKeyProblem, safeLoginUrl } from './tailscale.mjs';
 import { listVault, putVault, deleteVault, sealVaultKey } from './vault.mjs';
@@ -5372,7 +5372,7 @@ function cardWhat(c) {
 
 const FRESH_CARD_MS = 5 * 60 * 1000;
 /** What is waiting for the human right now, on every machine: the daily note's facts. */
-async function collectWaiting(state) {
+export async function collectWaiting(state) {
   const byId = new Map((await listBots()).map((b) => [b.id, b]));
   const primary = [...byId.values()].find((b) => b.primary)?.id || state.config.primaryBotId || 'chief';
   // A card that only just came up is not 「in waiting」: the human is likely looking at it (1.5.52, F8).
@@ -5380,25 +5380,14 @@ async function collectWaiting(state) {
   const cards = state.approvals.list({ status: 'pending' }).filter(settled).map((c) => ({ botName: byId.get(c.botId)?.name || '助手', what: cardWhat(c) }));
   const inbox = state.peers.list().length ? await collectInbox(state).catch(() => ({ items: [] })) : { items: [] };
   for (const c of inbox.items.filter(settled)) cards.push({ machine: c.machine, botName: c.botName || '助手', what: cardWhat(c) });
-  const unread = [];
   const snap = state.attention.snapshot();
-  // A new group's self-introductions are not work done for the human (1.5.62: a new machine's first note counted them).
-  for (const [key, item] of Object.entries(snap.items || {})) {
-    if (!item.unread || item.working || item.needsYou || item.intro) continue;
-    const m = /^bot:(.+)$/.exec(key);
-    if (m && m[1] !== primary && byId.has(m[1])) unread.push({ name: byId.get(m[1]).name });
-  }
   const roster = state.peers.list().length ? await state.roster.list().catch(() => []) : [];
-  for (const r of roster) {
-    for (const [key, item] of Object.entries(r.attention || {})) {
-      if (!item.unread || item.working || item.needsYou || item.intro) continue;
-      const m = /^bot:(.+)@/.exec(key);
-      const b = m && (r.bots || []).find((x) => x.id === m[1]);
-      if (b && !b.primary) unread.push({ machine: r.machine, name: b.name });
-    }
-  }
+  // 1.5.111: a chat whose last turn got stuck is not 「做完了」, and an account that is empty is said with it
+  // (nudge.mjs; a new group's self-introductions are still left out - 1.5.62).
+  const { unread, failed } = sortResults({ own: snap.items || {}, bots: [...byId.values()], primary, roster });
+  const notices = moneyNotices([state.balanceWatch?.low, ...(state.serviceWatch?.lows || [])], roster);
   const queued = Object.entries((await state.roster.outbox.list().catch(() => [])).reduce((acc, i) => ({ ...acc, [i.machine]: (acc[i.machine] || 0) + 1 }), {})).map(([machine, count]) => ({ machine, count }));
-  return { cards, unread, queued };
+  return { cards, unread, failed, notices, queued };
 }
 
 /** A bot speaks up: a message in its chat (the sidebar marks it), and a notification where a window is open. */

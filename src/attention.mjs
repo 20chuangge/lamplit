@@ -9,7 +9,8 @@
 //   unread    a turn ended after the human last looked at that chat
 //   failed    the last turn ended stuck (the model failed, an error or a timeout,
 //             the day's budget, no progress, the step limit), kept until that
-//             chat's next turn starts
+//             chat's next turn starts; {status, code?} - code is what the model
+//             service said was wrong (1.5.111)
 //             (redesign step 2: the avatar's 出错了 face)
 // "Looked at" is POST /api/attention/seen from whichever window shows the chat,
 // so a phone and the desktop agree. Seen times and waits survive a restart.
@@ -147,8 +148,11 @@ export function createAttention({ file, bus, pending = null }) {
         if (ev.waitingFor) saved.waiting[key] = { kind: ev.waitingFor, text: String(ev.waitingText || ev.summary || '').slice(0, 300) };
         // The chat's last turn is what its face shows: stuck, or fine again.
         if (!working.has(key)) {
-          if (STUCK_STATUSES.has(ev.status)) saved.failed[key] = { status: ev.status };
-          else delete saved.failed[key];
+          // 1.5.111: with what the model service said was wrong, when it was that.
+          if (STUCK_STATUSES.has(ev.status)) saved.failed[key] = { status: ev.status, ...(ev.failCode ? { code: String(ev.failCode).slice(0, 40) } : {}) };
+          // A line the app itself puts into the chat (「定时任务…这次没跑成」, the note of the day) is no turn of the bot:
+          // the chat's last turn is still the one that got stuck (12-05: that line cleared the mark a minute after it was set).
+          else if (ev.source !== 'nudge') delete saved.failed[key];
         }
         persist();
         changed();

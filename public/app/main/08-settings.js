@@ -1433,15 +1433,16 @@ function renderBotModelSelect(bot, far = null) {
   if (!select) return;
   const fill = () => {
     const list = (far ? far.models?.models : state.models?.models) || [];
-    const d = far ? far.models?.default : null;
-    const label = far ? (d && d.model ? `默认（${d.model}）` : '默认') : defaultModelLabel();
+    const d = far ? far.models?.default : (state.models?.default || state.settings?.model);
+    const label = d && d.model ? `默认（${d.model}）` : '默认';
+    const twice = Boolean(d && d.model) && list.some((m) => m.model === d.model); // 1.5.111: the default's model is also in the list
     select.innerHTML = `<option value="">${escapeHtml(label)}</option>`
       + list.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(`${m.label} · ${providerLabel(m.provider)}${m.hasKey ? '' : '（缺密钥）'}`)}</option>`).join('');
     const known = !bot.model || list.some((m) => m.id === bot.model);
     select.value = known ? (bot.model || '') : '';
     $('botedit-model-note').textContent = !known
       ? '它原来的模型已被删除，现在用默认模型。'
-      : far
+      : twice ? '第一项跟着默认模型走，默认换了它也跟着换；下面同名的那一项是固定用这个模型。' : far
         ? (list.length ? `没选的话用「${far.machine}」的默认模型。` : `想要更多选择：在「${far.machine}」上 设置 → 模型 → 其他模型。`)
         : list.length ? '没选的话用这台机器的默认模型。' : '想要更多选择：设置 → 模型 → 其他模型。';
   };

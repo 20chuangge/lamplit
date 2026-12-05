@@ -1013,19 +1013,31 @@ const SNAPSHOT_EXPRESSION = `(() => {
   const SKIP = new Set(['SCRIPT','STYLE','NOSCRIPT','TEMPLATE','SVG','IFRAME','CANVAS','OBJECT']);
   const chunks = [];
   let visited = 0;
-  const walk = (node) => {
+  // 1.5.111: what the page does not draw is not its text - a closed dialog kept in the page, a panel that is switched
+  // off (display: none), words set not to show (visibility: hidden). A person does not see them; they came out mixed
+  // into what the page says, and a page can hide words there that are meant for a bot alone.
+  // 0: not drawn, nor anything in it; 1: its own words are not drawn, something in it may be; 2: drawn.
+  const drawn = (el) => {
+    const s = ((el.ownerDocument && el.ownerDocument.defaultView) || window).getComputedStyle(el);
+    if (!s) return 2;
+    return s.display === 'none' ? 0 : s.visibility === 'hidden' || s.visibility === 'collapse' ? 1 : 2;
+  };
+  const walk = (node, mute) => {
     for (const child of node.childNodes) {
       if (visited++ > 20000) return;
-      if (child.nodeType === 3) { chunks.push(child.nodeValue); continue; }
+      if (child.nodeType === 3) { if (!mute) chunks.push(child.nodeValue); continue; }
       if (child.nodeType !== 1) continue;
       if (topSet.has(child)) continue;
       const tag = child.tagName;
-      if (tag === 'IFRAME' && frameDoc(child) && frameDoc(child).body) { chunks.push('\\n'); walk(frameDoc(child).body); chunks.push('\\n'); continue; }
-      if (SKIP.has(tag)) continue;
+      if (SKIP.has(tag) && tag !== 'IFRAME') continue;
+      const how = drawn(child);
+      if (!how) continue;
+      // a frame that is not shown shows nothing of its page either
+      if (tag === 'IFRAME') { if (how === 2 && frameDoc(child) && frameDoc(child).body) { chunks.push('\\n'); walk(frameDoc(child).body); chunks.push('\\n'); } continue; }
       const isBlock = BLOCK.has(tag);
       if (isBlock) chunks.push('\\n');
-      if (child.shadowRoot) walk(child.shadowRoot);
-      walk(child);
+      if (child.shadowRoot) walk(child.shadowRoot, how === 1);
+      walk(child, how === 1);
       if (isBlock) chunks.push('\\n');
     }
   };
@@ -1056,6 +1068,44 @@ const SNAPSHOT_EXPRESSION = `(() => {
     ...(tops.length ? { onTop: tops.length } : {}),
   };
 })()`;
+
+// 1.5.111: the dialogs open on the page - the outermost ones, through components' own trees -, kept on the page with
+// their names so that a look after a key can tell which of them is gone. (12-04: Escape, pressed to close a list
+// inside a dialog, closed the dialog with everything filled in; the answer said ok and the bot went on pressing
+// what was no longer there.)
+const DIALOG_SHOWN = `const shown = (el) => { if (!el.isConnected || el.getAttribute('aria-hidden') === 'true') return false; const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return false; const s = ((el.ownerDocument && el.ownerDocument.defaultView) || window).getComputedStyle(el); return s.display !== 'none' && s.visibility !== 'hidden'; };`;
+const DIALOGS_MARK = `(() => {
+  const SEL = 'dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"]';
+  ${DIALOG_SHOWN}
+  const flat = (t) => String(t || '').replace(/[ \\t\\r\\n\\u00a0]+/g, ' ').trim();
+  const nameOf = (el) => {
+    const own = flat(el.getAttribute('aria-label'));
+    if (own) return own.slice(0, 80);
+    const by = flat((el.getAttribute('aria-labelledby') || '').split(' ').map((id) => { const n = id && el.ownerDocument.getElementById(id); return n ? n.textContent : ''; }).join(' '));
+    if (by) return by.slice(0, 80);
+    const h = el.querySelector('h1,h2,h3,h4,[role="heading"]');
+    return flat(h ? h.textContent : el.textContent).slice(0, 80);
+  };
+  const found = [];
+  const walk = (root, inside) => {
+    for (const el of root.children || []) {
+      const hit = !inside && el.matches(SEL) && shown(el);
+      if (hit) found.push({ el, name: nameOf(el) });
+      if (el.shadowRoot) walk(el.shadowRoot, inside || hit);
+      walk(el, inside || hit);
+    }
+  };
+  if (document.documentElement) walk(document.documentElement, false);
+  window.__assistDialogs = found;
+  return found.length;
+})()`;
+const DIALOGS_GONE = `(() => {
+  const was = window.__assistDialogs || [];
+  window.__assistDialogs = null;
+  ${DIALOG_SHOWN}
+  return was.filter((d) => !shown(d.el)).map((d) => d.name || '');
+})()`;
+const DIALOG_CLOSED = 'This key closed the dialog named in closedDialog - the whole of it: on this page Escape does not stop at a list or a picker that is open inside a dialog. If you only meant to close something inside it, what was filled in there may be gone: read the page, and open the dialog again if it is still needed. To close only a list inside a dialog, click another part of that dialog.';
 
 // 1.5.103: what has the focus, through a component's own tree and a frame of the same site. Asked of the top
 // document alone it was the frame itself: an editor in a frame was typed into twice and read back as empty.
@@ -2581,11 +2631,16 @@ class BrowserManager {
       await this.ensureSession();
       const page = await this.ensurePage();
       this.planDialogs(args);
+      // 1.5.111: Escape with a dialog open - afterwards it is said when the whole dialog went with it.
+      const open = parsed.some((k) => k.code === 'Escape') ? await this.evaluateRaw(DIALOGS_MARK).then((r) => (r.ok ? Number(r.value) || 0 : 0), () => 0) : 0;
       for (let t = 0; t < times; t += 1) for (const k of parsed) await pressKey(page, k);
       await sleep(150);
       await this.waitForIdle({ timeoutMs: 4000 }).catch(() => {});
+      // a dialog that fades out is still drawn for a moment
+      if (open) await sleep(350);
+      const gone = open ? await this.evaluateRaw(DIALOGS_GONE).then((r) => (r.ok && Array.isArray(r.value) ? r.value : []), () => []) : [];
       const location = await this.currentLocation();
-      return this.withDialogs({ ok: true, pressed: spec, times, url: location?.url || '' });
+      return this.withDialogs({ ok: true, pressed: spec, times, url: location?.url || '', ...(gone.length ? { closedDialog: String(gone[0] || 'a dialog with no name'), hint: DIALOG_CLOSED } : {}) });
     } catch (err) {
       return browserFailure(err);
     }

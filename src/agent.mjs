@@ -3085,6 +3085,7 @@ export class AgentRuntime {
 
     let status = 'success';
     let summary = '';
+    let failCode = ''; // 1.5.111: what the model service said was wrong (NO_BALANCE ...), for the sidebar's mark and the note of the day
     let pausedTool = '';
     let pausedPost = false; // 1.5.95: the step it stopped on is a post's draft (post_draft, x_post)
     let steps = 0;
@@ -3314,6 +3315,7 @@ export class AgentRuntime {
           }
           status = 'failed';
           // Said so the human knows what to do (1.5.30); the provider's words go to the log.
+          failCode = explainModelError(err).code;
           summary = `模型出错了：${explainModelError(err).text}`;
           // 1.5.76: in the middle of work it says where it stopped.
           if (steps > 0) summary += ` 手上这件事停在了半路（已经做了 ${steps} 步），恢复后跟我说一声，我接着做。`;
@@ -3793,6 +3795,7 @@ export class AgentRuntime {
         endedAt,
         ...(waitFor ? { waitingFor: waitFor } : {}),
         ...(live.waitingText ? { waitingText: live.waitingText } : {}),
+        ...(failCode ? { failCode } : {}),
       });
       this.groupTurns.delete(turnId);
       // A row on a group's hand-off board follows the turn doing it; the board closes when its coordinator is done (1.5.65).

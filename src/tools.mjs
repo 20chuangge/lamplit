@@ -1480,7 +1480,8 @@ export function createRegistry(deps) {
     name: 'browser_press',
     description:
       'Press keys on the page, on whatever has the focus (after browser_type, that field): "Enter", "Escape", "Tab", "Backspace", "Delete", "ArrowDown", "Home", "End", "PageDown", "Space", with Ctrl+ / Shift+ / Alt+ ("Ctrl+End", "Ctrl+A"), several separated by spaces ("ArrowDown ArrowDown Enter"), times to repeat. ' +
-      'Use it to pick a suggestion (a topic, a place) after typing, close a pop-up, move to the end of an editor - instead of writing a script. MEDIUM risk: Enter can submit a form.',
+      'Use it to pick a suggestion (a topic, a place) after typing, close a pop-up, move to the end of an editor - instead of writing a script. MEDIUM risk: Enter can submit a form. ' +
+      'closedDialog in the answer: Escape closed a whole dialog (its name), not only a list or a picker open inside it - what was filled in there may be gone.',
     risk: RISK.MEDIUM,
     parameters: {
       type: 'object',
@@ -1565,7 +1566,9 @@ export function createRegistry(deps) {
         const r = kind === 'click' ? await mgr.click(rest) : kind === 'type' ? await mgr.type(rest) : kind === 'press' ? await mgr.press(rest)
           : { ok: false, error: { code: 'BAD_ARGS', message: `"${kind}" cannot be a step: click, type or press` } };
         if (!r || r.ok === false || r.error) { stoppedAt = { step: i + 1, do: kind, error: r?.error || { message: 'failed' } }; break; }
-        done.push({ step: i + 1, do: kind, ...(r.clicked ? { clicked: r.clicked } : {}), ...(r.typed ? { typed: r.typed, value: r.value } : {}), ...(r.pressed ? { pressed: r.pressed } : {}), ...(r.onOff ? { onOff: r.onOff } : {}), ...(r.turnedOff ? { turnedOff: r.turnedOff } : {}), ...(r.url ? { url: r.url } : {}), ...(r.dialog ? { dialog: r.dialog, hint: r.hint } : {}), ...(r.openedTab ? { openedTab: r.openedTab, hint: r.hint } : {}) });
+        done.push({ step: i + 1, do: kind, ...(r.clicked ? { clicked: r.clicked } : {}), ...(r.typed ? { typed: r.typed, value: r.value } : {}), ...(r.pressed ? { pressed: r.pressed } : {}), ...(r.onOff ? { onOff: r.onOff } : {}), ...(r.turnedOff ? { turnedOff: r.turnedOff } : {}), ...(r.url ? { url: r.url } : {}), ...(r.dialog ? { dialog: r.dialog, hint: r.hint } : {}), ...(r.openedTab ? { openedTab: r.openedTab, hint: r.hint } : {}), ...(r.closedDialog ? { closedDialog: r.closedDialog, hint: r.hint } : {}) });
+        // 1.5.111: Escape closed a whole dialog - what comes after was planned for a dialog that is open.
+        if (r.closedDialog && i < steps.length - 1) { stoppedAt = { step: i + 1, do: kind, error: { code: 'DIALOG_CLOSED', message: r.hint } }; break; }
         // 1.5.103: the page asked something and was told No: what comes after was planned for a yes.
         if (r.dialog && r.dialog.answered === 'dismissed') { stoppedAt = { step: i + 1, do: kind, error: { code: 'PAGE_ASKED', message: r.hint } }; break; }
       }

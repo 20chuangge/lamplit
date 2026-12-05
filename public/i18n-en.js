@@ -1109,6 +1109,7 @@ window.DESK_I18N_EN = {
   "（缺密钥）": " (no key)",
   "它原来的模型已被删除，现在用默认模型。": "Its model was deleted; it uses the default now.",
   "没选的话用这台机器的默认模型。": "Without a pick it uses this machine’s default model.",
+  "第一项跟着默认模型走，默认换了它也跟着换；下面同名的那一项是固定用这个模型。": "The first choice follows the default model and changes when the default does; the one of the same name below it pins this model.",
   "还没有其他模型。": "No other models yet.",
   "缺密钥": "no key",
   "在用：{0}": "used by: {0}",

@@ -153,6 +153,8 @@ export async function fixes1562Checks({ check, readText }) {
   check('FIX5 a new group\'s self-introductions are not 「做完了你还没看」 in the daily note (a new machine\'s first note counted them): the turn says it is one, attention marks that result, the note skips it here and on the other machines; real work after it counts again; the sidebar still marks the chat',
     intro.m1?.unread === true && intro.m1?.intro === true && intro.m2?.unread === true && !intro.m2?.intro && intro.later?.unread === true && !intro.later?.intro && !intro.reloaded?.intro
     && agent.includes('...(kickoff ? { kickoff: true } : {}),')
-    && (server.match(/if \(!item\.unread \|\| item\.working \|\| item\.needsYou \|\| item\.intro\) continue;/g) || []).length === 2,
+    // 1.5.111: the rule stands once, in nudge.mjs, and the hub goes through it for this machine and the others
+    && (await readText('../src/nudge.mjs')).includes("if (!item?.unread || item.working || item.needsYou || item.intro) return '';")
+    && server.includes('sortResults({ own: snap.items || {}, bots: [...byId.values()], primary, roster });'),
     JSON.stringify(intro));
 }

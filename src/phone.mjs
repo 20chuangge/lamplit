@@ -174,6 +174,63 @@ export function parseUi(xml) {
   return { app, nodes };
 }
 
+/**
+ * Wheels on the screen (1.5.112): a picker of dates, hours, minutes. The list of a look has had their rows all along -
+ * 12-05 a bot asked the vision model six times what a wheel showed, and the turn ran out of time on it.
+ * A wheel is a list the app names one (wheel / picker in its id or class) whose rows stand one under the other at
+ * equal steps; the chosen row is the one at the middle of the list. -> [{ list, x, y, top, bottom, step, at, rows: [{ label, y, i }] }]
+ */
+export function wheelsOf(nodes) {
+  const all = nodes || [];
+  const named = (n) => n.scrollable && /wheel|picker/i.test(`${n.id} ${n.cls}`);
+  const inside = (n, [l, t, r, b]) => n.x >= l && n.x <= r && n.y >= t && n.y <= b;
+  const out = [];
+  for (const list of all) {
+    if (!named(list)) continue;
+    // a frame around several wheels is not one of them
+    if (all.some((n) => n !== list && named(n) && n.bounds[0] >= list.bounds[0] && n.bounds[1] >= list.bounds[1] && n.bounds[2] <= list.bounds[2] && n.bounds[3] <= list.bounds[3])) continue;
+    const rows = [];
+    for (const n of all) {
+      if (n === list || n.scrollable || !(n.text || n.desc) || !inside(n, list.bounds)) continue;
+      let row = rows.find((r) => Math.abs(r.y - n.y) <= 4);
+      if (!row) { row = { label: '', y: n.y, i: n.i }; rows.push(row); }
+      if (!row.label) row.label = n.text || n.desc;
+      if (n.clickable) row.i = n.i;
+    }
+    rows.sort((a, b) => a.y - b.y);
+    if (rows.length < 2) continue;
+    const gaps = rows.slice(1).map((r, k) => r.y - rows[k].y);
+    const step = Math.min(...gaps);
+    if (step < 20 || gaps.some((g) => Math.abs(g - step) > Math.max(6, step * 0.15))) continue;
+    out.push({ list: list.i, x: list.x, y: list.y, top: list.bounds[1], bottom: list.bounds[3], step, at: rows.findIndex((r) => Math.abs(r.y - list.y) <= step / 3), rows });
+  }
+  return out;
+}
+
+/**
+ * How many rows a wheel went on between two readings (later rows = more), from the rows both readings show.
+ * null = it cannot be told (no row in common, or no chosen row).
+ */
+export function wheelShift(before, after) {
+  if (!before || !after || before.at < 0 || after.at < 0) return null;
+  const a = before.rows.map((r) => r.label);
+  const b = after.rows.map((r) => r.label);
+  let best = null;
+  for (let s = -(a.length + b.length); s <= a.length + b.length; s += 1) {
+    let same = 0;
+    let differs = false;
+    for (let k = 0; k < b.length && !differs; k += 1) {
+      const j = k - after.at + s + before.at; // the row of the first reading that stands where row k stands now
+      if (j < 0 || j >= a.length) continue;
+      if (a[j] === b[k]) same += 1; else differs = true;
+    }
+    if (differs || !same) continue;
+    if (!best || same > best.same || (same === best.same && Math.abs(s) < Math.abs(best.s))) best = { s, same };
+  }
+  return best ? best.s : null;
+}
+export const WHEEL_MAX_ROWS = 60;
+
 /** Locked (or dark) and the app in front, from `dumpsys window`. */
 export function parseWindow(text) {
   const s = String(text || '');
@@ -404,7 +461,7 @@ export function opensAComposer(node, nodes) {
   return others.size >= 3;
 }
 
-export function createPhone({ adb, exec = runAdb, workspaceDir, tmpDir = () => hubTmp('album') }) {
+export function createPhone({ adb, exec = runAdb, workspaceDir, tmpDir = () => hubTmp('album'), wheelSettleMs = 600 }) {
   const lastUi = new Map(); // serial -> {at, app, nodes}
   let lastSerial = '';
 
@@ -537,14 +594,17 @@ export function createPhone({ adb, exec = runAdb, workspaceDir, tmpDir = () => h
     try { await saveInside(workspaceDir, abs, bytes); } catch (err) { if (err.code === 'PATH_OUTSIDE_WORKSPACE') throw fail('PHONE_BAD_ARGS', 'path leads outside the workspace through a link'); throw err; }
     const ui = await readUi(serial).catch(() => ({ app: w.app, nodes: [] }));
     const app = w.app || ui.app;
+    const wheels = wheelsOf(ui.nodes).slice(0, 6);
     return {
       screenshot: rel,
       app,
       appName: appLabel(app),
       elements: ui.nodes.slice(0, 150).map(brief),
       ...(ui.nodes.length > 150 ? { more: ui.nodes.length - 150 } : {}),
+      ...(wheels.length ? { wheels: wheels.map(wheelBrief) } : {}),
       note: ui.nodes.length
         ? 'Tap with target (the words), index (i) or x/y (at). To see pictures or what the list misses, look at the screenshot with image_view.'
+          + (wheels.length ? ' wheels: each is one wheel of a picker - chosen is the row it stands on now, rows are the ones in view. Change it with swipe {on: its list, rows: n} (n rows on, -n back) and read chosen in the screen that comes back; no image_view for this.' : '')
         : 'This screen exposes nothing readable (a game, video or web view): look at the screenshot with image_view and tap by x/y.',
     };
   }
@@ -568,9 +628,51 @@ export function createPhone({ adb, exec = runAdb, workspaceDir, tmpDir = () => h
     return { done: true, tapped: p.node ? (p.node.text || p.node.desc || p.node.id || `${p.x},${p.y}`) : `${p.x},${p.y}`, app: w.app, note: 'Look again to see what happened.' };
   }
 
+  const wheelBrief = (w) => ({ list: w.list, chosen: w.at >= 0 ? w.rows[w.at].label.slice(0, 40) : null, rows: w.rows.map((r) => r.label.slice(0, 40)) });
+
+  /**
+   * Turn one wheel by rows (1.5.112). Short slow strokes, and after each the wheel is read again: how far it went
+   * is counted from the rows both readings show, not from the length of the stroke - a wheel coasts and snaps.
+   */
+  async function turnWheel(serial, args) {
+    const want = Math.trunc(Number(args.rows));
+    if (!Number.isInteger(args.on) || !want || Math.abs(want) > WHEEL_MAX_ROWS) throw fail('PHONE_BAD_ARGS', `swipe on a wheel: on = the wheel's list (from wheels in a look), rows = how many rows on (1 to ${WHEEL_MAX_ROWS}) or back (negative)`);
+    const first = lastUi.get(serial) && Date.now() - lastUi.get(serial).at <= 60000 ? lastUi.get(serial) : await readUi(serial);
+    let wheel = wheelsOf(first.nodes).find((w) => w.list === args.on);
+    if (!wheel) throw fail('PHONE_NOT_A_WHEEL', `element ${args.on} is not a wheel on the screen now; take the list number from wheels in a look`);
+    const from = wheel.at >= 0 ? wheel.rows[wheel.at].label : null;
+    const { x, y } = wheel;
+    const again = async () => wheelsOf((await readUi(serial)).nodes).find((w) => Math.abs(w.x - x) <= 6 && Math.abs(w.y - y) <= 6) || null;
+    let moved = 0;
+    let still = 0;
+    let slow = 0;
+    let why = '';
+    for (let tries = 0; moved !== want && tries < Math.abs(want) + 8; tries += 1) {
+      const left = want - moved;
+      // never further in one stroke than the rows in view can account for, nor out of the wheel
+      const reach = Math.max(1, Math.min(Math.abs(left), wheel.rows.length - 2, 3, Math.floor((wheel.bottom - wheel.top) * 0.8 / wheel.step)));
+      const half = Math.sign(left) * reach * wheel.step / 2;
+      await run(['-s', serial, 'shell', 'input', 'swipe', ...[x, y + half, x, y - half].map((v) => String(Math.round(v))), String(Math.round((450 + 150 * reach) * (1 + slow / 2)))]);
+      await new Promise((r) => setTimeout(r, wheelSettleMs));
+      const now = await again();
+      const shift = now ? wheelShift(wheel, now) : null;
+      if (shift === null) { why = now ? 'lost count: no row of the last reading is in view any more' : 'the wheel is no longer on the screen'; if (now) wheel = now; break; }
+      wheel = now;
+      moved += shift;
+      // it coasted past where the finger let go: the next strokes are slower
+      if (Math.abs(shift) > reach && slow < 4) slow += 1;
+      still = shift ? 0 : still + 1;
+      if (still >= 2) { why = 'the wheel does not go further this way'; break; }
+    }
+    lastUi.delete(serial);
+    const chosen = wheel.at >= 0 ? wheel.rows[wheel.at].label : null;
+    return { done: true, wheel: args.on, asked: want, moved, from, chosen, ...(moved !== want ? { short: why || 'it did not get there in the tries allowed', note: 'It is NOT where you asked: read chosen and go on from there.' } : {}) };
+  }
+
   async function swipe(args = {}) {
     const serial = await pick(args.device);
     await ensureOpen(serial);
+    if (args.on !== undefined || args.rows !== undefined) return turnWheel(serial, args);
     const size = /(\d+)x(\d+)/.exec(await text(['-s', serial, 'shell', 'wm', 'size']));
     const W = size ? Number(size[1]) : 1080;
     const H = size ? Number(size[2]) : 2400;

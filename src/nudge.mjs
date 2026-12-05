@@ -107,11 +107,12 @@ const some = (list, fmt) => {
  * notices: [text]                           an account that is empty or nearly (1.5.111)
  * queued:  [{machine, count}]               messages waiting for a machine that is off
  */
-export function buildNudge({ cards = [], unread = [], failed = [], notices = [], queued = [], now = Date.now() } = {}) {
+export function buildNudge({ cards = [], unread = [], failed = [], notices = [], queued = [], now = Date.now(), hour = null } = {}) {
   const waitingMsgs = queued.reduce((n, q) => n + (Number(q.count) || 0), 0);
   const total = cards.length + unread.length + failed.length + waitingMsgs;
   if (!total && !notices.length) return '';
-  const h = new Date(now).getHours();
+  // 1.5.112: the hour on the human's clock when the caller knows it (a server abroad said 「早上好」 at five in the afternoon)
+  const h = Number.isInteger(hour) ? hour : new Date(now).getHours();
   const hello = h < 11 ? '早上好' : h < 18 ? '你好' : '晚上好';
   // The same words as the sidebar (1.5.59 beginner test): 「等你」 is a card to answer; finished work is said apart.
   const head = [cards.length ? `${cards.length} 件等你点头` : '', failed.length ? `${failed.length} 件没做成` : '', unread.length ? `${unread.length} 件做完了你还没看` : '', waitingMsgs ? `${waitingMsgs} 条消息在排队` : ''].filter(Boolean).join('，');

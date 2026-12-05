@@ -381,6 +381,7 @@ export async function createAssistant({ port = DEFAULT_PORT, host = HOST } = {})
     say: (botId, text, meta) => initiativeSay(refs.state, botId, text, meta),
     runTurn: (o) => initiativeTurn(refs.state, o),
     waiting: () => collectWaiting(refs.state),
+    zone: () => refs.state?.settings?.timezone || refs.state?.config?.timezone || '',
     listDir: async (rel) => {
       const abs = path.resolve(workspaceDir, String(rel || '.'));
       const inside = abs === path.resolve(workspaceDir) || abs.startsWith(path.resolve(workspaceDir) + path.sep);

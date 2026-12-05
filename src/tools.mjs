@@ -1078,7 +1078,7 @@ export function createRegistry(deps) {
     description:
       'Work the human\'s Android phone like a person holding it: the one with Lamplit\'s 「让助手用这部手机」 turned on (no cable, from every machine it is paired with), or one plugged into this computer with USB debugging. ' +
       'Actions: status (connected phones, locked or not, the app in front), look (a screenshot saved in the workspace plus the list of texts, buttons and boxes on screen with where to tap), ' +
-      'tap (target = the words on it, or index i from look, or x/y; long=true for a long press), swipe (direction up/down/left/right; "up" scrolls down the page), ' +
+      'tap (target = the words on it, or index i from look, or x/y; long=true for a long press), swipe (direction up/down/left/right; "up" scrolls down the page; on a wheel of a date or time picker: on = the list number of that wheel from wheels in the screen, rows = how many rows on, negative = back - the answer says the row it stands on), ' +
       'type (text into the box with the cursor, or the box given by target; Chinese works; submit=true presses enter), key (back, home, enter, recent, delete, search), open (an app by its everyday name like 小红书 or its package), apps (installed apps), ' +
       `save_to_album (paths = workspace files, in order: pictures and videos become the newest in the phone's gallery, first file first, so 「从相册选择」 shows them at the top; other files go to Downloads; up to ${ALBUM_MAX_FILES} files / ${ALBUM_MAX_BYTES / (1024 * 1024)} MB; machine = the machine the phone is connected to, when it is not this one). ` +
       'Whenever files must get onto the phone (to post them from an app there), use save_to_album - never put them on a public file host or a download link. ' +
@@ -1150,6 +1150,8 @@ export function createRegistry(deps) {
         long: { type: 'boolean', description: 'tap: long press.' },
         what: { type: 'string', description: 'tap by x/y: what you are pressing, in the words on screen.' },
         direction: { type: 'string', enum: ['up', 'down', 'left', 'right'] },
+        on: { type: 'integer', description: 'swipe on a wheel: the list number of the wheel (wheels in the screen)' },
+        rows: { type: 'integer', description: 'swipe on a wheel: rows to go on (negative = back)' },
         text: { type: 'string', description: 'type: the text.' },
         submit: { type: 'boolean', description: 'type: press enter afterwards.' },
         key: { type: 'string', enum: ['back', 'home', 'enter', 'recent', 'delete', 'search', 'menu'] },

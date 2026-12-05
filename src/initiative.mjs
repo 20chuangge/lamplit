@@ -59,13 +59,29 @@ const OWN_KINDS = new Set(['routine_failed', 'follow_up', 'watch']);
 
 const minutesOf = (t) => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
 
+/**
+ * The day and the time of day at one moment on the human's clock (1.5.112): the time zone of the settings when one
+ * is set, else this machine's. 12-05: a server abroad sent the note of the morning at 17:00 of the human's day -
+ * 09:00 on its own clock - and so were the quiet hours counted.
+ */
+export function clockIn(ms, zone = '') {
+  const d = new Date(ms);
+  if (zone) {
+    try {
+      const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((x) => [x.type, x.value]));
+      const hour = Number(p.hour) % 24;
+      return { day: `${p.year}-${p.month}-${p.day}`, hour, minutes: hour * 60 + Number(p.minute) };
+    } catch { /* a zone this machine does not know: its own clock */ }
+  }
+  return { day: dayKey(ms), hour: d.getHours(), minutes: d.getHours() * 60 + d.getMinutes() };
+}
+
 /** Inside the quiet hours (which may run past midnight)? */
-export function inQuiet(quiet, ms) {
+export function inQuiet(quiet, ms, zone = '') {
   if (!quiet?.on) return false;
   const from = minutesOf(validTime(quiet.from) || '22:00');
   const to = minutesOf(validTime(quiet.to) || '08:00');
-  const d = new Date(ms);
-  const now = d.getHours() * 60 + d.getMinutes();
+  const now = clockIn(ms, zone).minutes;
   return from <= to ? now >= from && now < to : now >= from || now < to;
 }
 
@@ -80,7 +96,7 @@ function mergeText(items) {
   return [`有 ${items.length} 件事告诉你：`, ...items.map((i) => `- ${String(i.text).replace(/\n+/g, ' ')}`)].join('\n');
 }
 
-export function createInitiative({ file, bus = null, now = () => Date.now(), primaryId = () => 'chief', say, runTurn = null, waiting = null, listDir = null } = {}) {
+export function createInitiative({ file, bus = null, now = () => Date.now(), primaryId = () => 'chief', say, runTurn = null, waiting = null, listDir = null, zone = () => '' } = {}) {
   let data = null; // {settings, counts:{botId:{day,n}}, lastDaily, pending:{botId:[item]}, followUps:[], watches:[], cardsSaid:{}}
 
   async function load() {
@@ -124,7 +140,7 @@ export function createInitiative({ file, bus = null, now = () => Date.now(), pri
     if (!list.length) return false;
     if (!botOn(botId)) { delete data.pending[botId]; await save(); return false; }
     if (!force && now() - Math.min(...list.map((i) => i.at)) < MERGE_MS) return false;
-    if (inQuiet(data.settings.quiet, now())) return false;
+    if (inQuiet(data.settings.quiet, now(), zone())) return false;
     const today = dayKey(now());
     const c = data.counts[botId]?.day === today ? data.counts[botId] : { day: today, n: 0 };
     if (c.n >= data.settings.maxPerDay) return false;
@@ -145,13 +161,13 @@ export function createInitiative({ file, bus = null, now = () => Date.now(), pri
     if (!d?.enabled || !waiting) return;
     const t = now();
     if (!data.seenAt || t - data.seenAt > SEEN_FOR_MS) return;
-    const today = dayKey(t);
+    const clock = clockIn(t, zone());
+    const today = clock.day;
     if (data.lastDaily === today) return;
-    const at = new Date(t);
-    if (at.getHours() * 60 + at.getMinutes() < minutesOf(validTime(d.time) || '09:00')) return;
+    if (clock.minutes < minutesOf(validTime(d.time) || '09:00')) return;
     data.lastDaily = today; // marked first: a failure below does not repeat it every minute
     await save();
-    const text = buildNudge({ ...(await waiting()), now: t });
+    const text = buildNudge({ ...(await waiting()), now: t, hour: clock.hour });
     if (!text) return;
     const who = leader();
     if (!botOn(who)) return;

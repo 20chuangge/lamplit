@@ -167,7 +167,7 @@ export async function fix15104Checks({ check, readText }) {
     const first = await run([answer('一个表格')]);
     const down = await run([answer(''), { ok: false, status: 500, text: async () => 'boom' }]);
     check('LOOK104-7 a look that comes back with nothing in it is asked for once more with more room, and the second answer is the answer (both asks are counted for the cost page); empty twice is said, and why when the room ran out before a word; an answer at the first ask is asked once',
-      second.out?.text === '一个登录页' && second.sent.length === 2 && second.sent[0].max_tokens === V.VISION_MAX_TOKENS && second.sent[1].max_tokens === V.VISION_MAX_TOKENS_AGAIN && V.VISION_MAX_TOKENS_AGAIN > V.VISION_MAX_TOKENS
+      second.out?.text === '一个登录页' && second.sent.length === 2 && second.sent[0].max_tokens === V.VISION_MAX_TOKENS && second.sent[1].max_tokens === V.VISION_MAX_TOKENS_CUT && V.VISION_MAX_TOKENS_AGAIN > V.VISION_MAX_TOKENS
         && second.sent[1].model === 'look-1' && second.out.usage?.prompt_tokens === 20 && second.out.usage?.total_tokens === 30
         && never.err?.code === 'VISION_EMPTY' && never.sent.length === 2 && never.err.message.includes('问了两次') && never.err.message.includes('输出上限')
         && blank.err?.code === 'VISION_EMPTY' && !blank.err.message.includes('输出上限') && down.err?.code === 'VISION_EMPTY' && down.sent.length === 2

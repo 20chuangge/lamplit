@@ -1000,6 +1000,17 @@ export function whereItStopped(receipts) {
   const last = done.slice(-3).map((r) => r.did).filter((d) => !sent.includes(d));
   return `${sent.length ? `已经发出去的：${sent.join('；')}。` : ''}${last.length ? `最后几步：${last.join(' → ')}。` : ''}`;
 }
+/**
+ * 1.5.112: a turn's time is the time it works. What it waited for the human's answer to a card is kept on the
+ * running turn (heldMs) and is not counted - 12-05 four of a turn's thirty minutes went to one card.
+ */
+export function holdTurn(live, ms) {
+  if (live && Number(ms) > 0) live.heldMs = (live.heldMs || 0) + Number(ms);
+  return live?.heldMs || 0;
+}
+export function turnTimeUp(now, deadline, live) {
+  return now > deadline + (Number(live?.heldMs) || 0);
+}
 /** The turn used up its time (1.5.104; 12-03: 「超时了 - Turn hit its 1800s budget after 81 step(s).」 in a Chinese chat). */
 export function timeUpLine(maxTurnMs, steps, receipts) {
   const mins = Math.max(1, Math.round((Number(maxTurnMs) || 0) / 60000));
@@ -2794,7 +2805,9 @@ export class AgentRuntime {
       reason: `${said}同意就从现在起今天再放行 ${money(over.budget)}。`,
     });
     this.bus.emit({ type: 'approval.request', ...baseEvent, approvalId: pending.record?.id || null, tool: 'budget_extend', args: pending.record?.args || {}, risk: 'medium', reason: pending.record?.reason || said });
+    const heldFrom = Date.now();
     const resolution = await pending;
+    holdTurn(this.active.get(turnId), Date.now() - heldFrom);
     this.bus.emit({ type: 'approval.resolved', ...baseEvent, approvalId: pending.record?.id || null, tool: 'budget_extend', decision: resolution.decision, note: resolution.note || '' });
     await audit({ kind: 'usage.budget', botId: bot.id, turnId, spent: over.spent, limit: over.limit, decision: resolution.decision });
     if (resolution.decision === 'approve' || resolution.decision === 'approved') {
@@ -3249,7 +3262,8 @@ export class AgentRuntime {
           const open = direct ? this.activeTask(bot.id) : null;
           redirectedAt = open ? doneSteps(open) : -1;
         }
-        if (Date.now() > deadline) {
+        // 1.5.112: the minutes a card waited for the human are not the turn's (12-05: four of thirty went there).
+        if (turnTimeUp(Date.now(), deadline, live)) {
           status = 'timeout';
           summary = timeUpLine(maxTurnMs, steps, receipts); // 1.5.104: in the human's language, with where it stopped
           break;
@@ -5475,7 +5489,10 @@ export class AgentRuntime {
         ...(send ? { send: { text: send.text, hosts: send.hosts, public: send.public } } : {}),
       });
 
+      const heldFrom = Date.now();
       const resolution = await pending;
+      // 1.5.112: waiting for the human's answer is not working time (see the time check of the turn).
+      holdTurn(this.active.get(turnId), Date.now() - heldFrom);
       // 「以后都允许」 (1.5.66): the server saves the rule after this turn already holds its copy of the bot,
       // so the turn's next step of the same kind asked again (3 cards for 3 Notion edits). Seen here at once.
       if (offered && resolution.decision === 'approved' && resolution.approval?.alwaysAllowed && !isRemembered(bot, offered.key)) {

@@ -1071,6 +1071,8 @@ export function createRegistry(deps) {
   // --- the human's Android phone, through this computer's adb (1.3.0) ---------
 
   let ownPhone = null;
+  const PHONE_TAP_SAME = 'This tap was done, but the list of the screen is the same after it as before, while an earlier tap of this call did change it: it hit nothing, or something lying over that place (a floating button of another app). The steps after it were NOT done. Read the screen that came back (what is ticked stands in the list: numbers, checked, selected) and go on from there.';
+  const PHONE_TAPS_SAME = 'same: after these taps the list of the screen was the same as before. Either they hit nothing or what they changed shows only in the picture - check before tapping the same places again (a second tap may undo the first).';
   const phoneOf = (ctx) => (typeof deps.getPhone === 'function' && deps.getPhone())
     || (ownPhone ||= createPhone({ adb: () => findAdb(), workspaceDir: ctx?.workspaceDir || deps.workspaceDir || process.cwd() }));
   add({
@@ -1141,7 +1143,7 @@ export function createRegistry(deps) {
       type: 'object',
       properties: {
         action: { type: 'string', enum: PHONE_ACTIONS },
-        steps: { type: 'array', maxItems: PHONE_STEPS_MAX, items: { type: 'object' }, description: `steps: up to ${PHONE_STEPS_MAX} tap / type / key / swipe steps done one after another on the screen you last saw, each written like a single call ({action:"tap", index: 12}, {action:"tap", x: 642, y: 449, what: "第2张勾选圈"}, …). For things on ONE screen: ticking several pictures, filling a few boxes. It stops at the first step that fails; the result carries the screen afterwards.` },
+        steps: { type: 'array', maxItems: PHONE_STEPS_MAX, items: { type: 'object' }, description: `steps: up to ${PHONE_STEPS_MAX} tap / type / key / swipe steps done one after another on the screen you last saw, each written like a single call ({action:"tap", index: 12}, {action:"tap", x: 642, y: 449, what: "第2张勾选圈"}, …). For things on ONE screen: ticking several pictures, filling a few boxes. It stops at the first step that fails; the result carries the screen afterwards. Numbers (index) are those of the screen you last saw, for every step: they are tied to their places before the first tap. A tap after which the list of the screen is the same, when an earlier tap of the call changed it, stops the call (it hit nothing, or something lying over the place).` },
         device: { type: 'string', description: 'Which phone (serial or model) when more than one is connected.' },
         target: { type: 'string', description: 'tap/type: the words shown on the button or box (text, description or id from look).' },
         index: { type: 'integer', description: 'tap/type: the element number i from the last look.' },
@@ -1189,16 +1191,27 @@ export function createRegistry(deps) {
           if (!steps.length) throw toolError('BAD_ARGS', 'steps needs a list of tap / type / key / swipe steps');
           const done = [];
           let failed = null;
-          for (const [i, s] of steps.entries()) {
+          // 1.5.113: numbers of the screen it was written on are places before the first tap; and a tap after
+          // which the list of the screen is the same, when an earlier one of this call did change it, stops the call.
+          let pinned = steps;
+          if (typeof phone.pinSteps === 'function') { try { pinned = await phone.pinSteps(steps, { device: args.device }); } catch { pinned = steps; } }
+          let moved = false;
+          const same = [];
+          for (const [i, s] of pinned.entries()) {
             const a = String(s?.action || '');
             if (!['tap', 'type', 'key', 'swipe'].includes(a)) { failed = { step: i + 1, error: `"${a}" cannot be a step here: tap, type, key or swipe` }; break; }
             try {
-              const r = await phone.act(a, { ...s, device: args.device });
-              done.push({ step: i + 1, action: a, ...(r?.tapped ? { tapped: r.tapped } : {}) });
+              const r = await phone.act(a, { ...s, device: args.device, ...(a === 'tap' ? { watch: true } : {}) });
+              done.push({ step: i + 1, action: a, ...(r?.tapped ? { tapped: r.tapped } : {}), ...(r?.changed === false ? { changed: false } : {}) });
+              if (a === 'tap' && r?.changed === true) moved = true;
+              if (a === 'tap' && r?.changed === false) {
+                if (moved) { failed = { step: i + 1, error: PHONE_TAP_SAME }; break; }
+                same.push(i + 1);
+              }
             } catch (err) { failed = { step: i + 1, error: err.message }; break; }
             if (i < steps.length - 1) await new Promise((r) => setTimeout(r, deps.phoneStepGapMs ?? 350));
           }
-          return screenAfter({ done: done.length, of: steps.length, steps: done, ...(failed ? { stoppedAt: failed } : {}) });
+          return screenAfter({ done: done.length, of: steps.length, steps: done, ...(failed ? { stoppedAt: failed } : {}), ...(same.length ? { same, sameNote: PHONE_TAPS_SAME } : {}) });
         }
         const out = await phone.act(action, { ...args });
         return PHONE_ACT_ACTIONS.has(action) ? screenAfter(out) : told(out);

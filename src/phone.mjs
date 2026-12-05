@@ -164,6 +164,8 @@ export function parseUi(xml) {
       focused: attr(tag, 'focused') === 'true',
       scrollable: attr(tag, 'scrollable') === 'true',
       password: attr(tag, 'password') === 'true',
+      checked: attr(tag, 'checked') === 'true',
+      selected: attr(tag, 'selected') === 'true',
     };
     if (!app) app = attr(tag, 'package');
     if (r <= l || bt <= t) continue;
@@ -230,6 +232,14 @@ export function wheelShift(before, after) {
   return best ? best.s : null;
 }
 export const WHEEL_MAX_ROWS = 60;
+
+/**
+ * One reading of the screen as a line that is the same when nothing on it changed (1.5.113): what each thing says,
+ * where it stands, and whether it is ticked or chosen.
+ */
+export function screenMark(nodes) {
+  return (nodes || []).map((n) => `${n.text}|${n.desc}|${n.id}|${n.bounds.join(',')}|${n.checked ? 1 : 0}${n.selected ? 1 : 0}${n.focused ? 1 : 0}`).join('\n');
+}
 
 /** Locked (or dark) and the app in front, from `dumpsys window`. */
 export function parseWindow(text) {
@@ -461,7 +471,7 @@ export function opensAComposer(node, nodes) {
   return others.size >= 3;
 }
 
-export function createPhone({ adb, exec = runAdb, workspaceDir, tmpDir = () => hubTmp('album'), wheelSettleMs = 600 }) {
+export function createPhone({ adb, exec = runAdb, workspaceDir, tmpDir = () => hubTmp('album'), wheelSettleMs = 600, watchSettleMs = 450 }) {
   const lastUi = new Map(); // serial -> {at, app, nodes}
   let lastSerial = '';
 
@@ -559,6 +569,8 @@ export function createPhone({ adb, exec = runAdb, workspaceDir, tmpDir = () => h
     at: [n.x, n.y],
     ...(n.focused ? { focused: true } : {}),
     ...(n.password ? { password: true } : {}),
+    ...(n.checked ? { checked: true } : {}),
+    ...(n.selected ? { selected: true } : {}),
   });
 
   /** The node meant by target (its words), index, or a point. */
@@ -622,10 +634,42 @@ export function createPhone({ adb, exec = runAdb, workspaceDir, tmpDir = () => h
     const serial = await pick(args.device);
     const w = await ensureOpen(serial);
     const p = await where(serial, args);
+    // 1.5.113, a step of several (watch): the screen is read before and after, and a tap after which the list is
+    // the same says so - 12-05 a tap landed on a button floating over the place and the bot took it for done.
+    let before = null;
+    if (args.watch) {
+      const seen = lastUi.get(serial);
+      try { before = screenMark((seen && Date.now() - seen.at <= 60000 ? seen : await readUi(serial)).nodes); } catch { before = null; }
+    }
     if (args.long) await run(['-s', serial, 'shell', 'input', 'swipe', String(p.x), String(p.y), String(p.x), String(p.y), '800']);
     else await run(['-s', serial, 'shell', 'input', 'tap', String(p.x), String(p.y)]);
     lastUi.delete(serial);
-    return { done: true, tapped: p.node ? (p.node.text || p.node.desc || p.node.id || `${p.x},${p.y}`) : `${p.x},${p.y}`, app: w.app, note: 'Look again to see what happened.' };
+    let changed = null;
+    if (before !== null) {
+      await new Promise((r) => setTimeout(r, watchSettleMs));
+      try { changed = screenMark((await readUi(serial)).nodes) !== before; } catch { changed = null; }
+    }
+    return { ...(changed === null ? {} : { changed }), done: true, tapped: p.node ? (p.node.text || p.node.desc || p.node.id || `${p.x},${p.y}`) : `${p.x},${p.y}`, app: w.app, note: 'Look again to see what happened.' };
+  }
+
+  /**
+   * Steps written by the numbers of one screen are tied to their places on that screen before the first of them
+   * is done (1.5.113): after a tap the list is another one and the numbers no longer mean the same things -
+   * 12-05 a call of nine taps by number stopped at the third (「"20" is not on the screen now」).
+   */
+  async function pinSteps(steps, { device } = {}) {
+    const list = Array.isArray(steps) ? steps : [];
+    if (!list.some((s) => s?.action === 'tap' && Number.isInteger(s.index))) return list;
+    const serial = await pick(device);
+    const seen = lastUi.get(serial);
+    const nodes = (seen && Date.now() - seen.at <= 60000 ? seen : await readUi(serial)).nodes;
+    return list.map((s) => {
+      if (s?.action !== 'tap' || !Number.isInteger(s.index)) return s;
+      const node = nodes[s.index];
+      if (!node) return s; // not on that screen: the step says so when its turn comes
+      const { index, ...rest } = s;
+      return { ...rest, x: node.x, y: node.y, what: s.what || node.text || node.desc || node.id || `#${index}`, was: index };
+    });
   }
 
   const wheelBrief = (w) => ({ list: w.list, chosen: w.at >= 0 ? w.rows[w.at].label.slice(0, 40) : null, rows: w.rows.map((r) => r.label.slice(0, 40)) });
@@ -897,7 +941,7 @@ export function createPhone({ adb, exec = runAdb, workspaceDir, tmpDir = () => h
 
   const ACTIONS = { status, look, tap, swipe, type, key, open, apps, save_to_album: saveToAlbum };
   return {
-    devices, status, look, tap, swipe, type, key, open, apps, saveToAlbum, labelFor, focusedBox, screenshotBytes,
+    devices, status, look, tap, swipe, type, key, open, apps, saveToAlbum, labelFor, focusedBox, screenshotBytes, pinSteps,
     adbPath: () => { try { return adbPath(); } catch { return ''; } },
     act(action, args = {}) {
       const fn = ACTIONS[action];

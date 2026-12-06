@@ -336,7 +336,7 @@ function renderPhoneAgentRow() {
   try { on = Boolean(shell.phoneAgentEnabled()); } catch { /* old app */ }
   $('phone-agent-state').textContent = on
     ? '已打开：你各台机器上的助手可以用这部手机（不用数据线）。通知栏里有提示，点「停止」随时关掉。'
-    : '还没打开。打开后，你各台机器上的助手不用数据线也能用这部手机：看屏幕、点、输入、打开 App。付款、发送、发布、同意条款每次都会先问你；锁屏时不会解锁，也不会输入密码。';
+    : '还没打开。打开后，你各台机器上的助手不用数据线也能用这部手机：看屏幕、点、输入、打开 App。付款、删除、同意条款每次都会先问你；锁屏时不会解锁，也不会输入密码。';
   $('phone-agent-btn').textContent = on ? '去系统设置里关掉' : '打开「让助手用这部手机」';
   // Turning it off is the quiet choice; turning it on the main one (1.5.29).
   $('phone-agent-btn').classList.toggle('primary', !on);

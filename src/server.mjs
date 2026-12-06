@@ -4894,6 +4894,8 @@ function publicPolicy(policy) {
     // After a web page, an email or the phone screen, sending out asks (1.5.2).
     // Off unless turned on (1.5.67): an unset value is off, on every machine.
     readGuard: policy?.readGuard === true,
+    // 1.5.114: a draft card before a post, a reply, a mail or a message goes out. Off unless turned on.
+    sendAsk: policy?.sendAsk === true,
     // Are the bots' commands in a sandbox here (1.5.3)?
     sandbox: sandboxStatus(policy),
     platform: process.platform,
@@ -4966,6 +4968,7 @@ route('PUT', /^\/api\/policy$/, async (_req, _res, { body, state }) => {
   }
   if (body?.trustPrimary !== undefined) next.trustPrimary = Boolean(body.trustPrimary);
   if (body?.readGuard !== undefined) next.readGuard = Boolean(body.readGuard);
+  if (body?.sendAsk !== undefined) next.sendAsk = Boolean(body.sendAsk);
   state.config.policy = next;
   await writeAssistantConfig({ ...state.config, workspaceDir: undefined });
   // The Windows account follows the opened folders (1.5.7).
@@ -4973,7 +4976,7 @@ route('PUT', /^\/api\/policy$/, async (_req, _res, { body, state }) => {
     syncGrants(next, { workspaceDir: state.config.workspaceDir }).catch((err) => console.error('[runner] grants:', err.message));
   }
   const change = {};
-  for (const k of ['level', 'takeover', 'generate', 'addDeny', 'removeDeny', 'addRule', 'removeRule', 'autoApproveAll', 'addFolder', 'removeFolder', 'folderWrite', 'outside', 'sudo', 'trustPrimary', 'readGuard']) {
+  for (const k of ['level', 'takeover', 'generate', 'addDeny', 'removeDeny', 'addRule', 'removeRule', 'autoApproveAll', 'addFolder', 'removeFolder', 'folderWrite', 'outside', 'sudo', 'trustPrimary', 'readGuard', 'sendAsk']) {
     if (body?.[k] !== undefined) change[k] = body[k];
   }
   await audit({ kind: 'policy.changed', change });

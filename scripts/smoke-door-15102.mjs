@@ -76,7 +76,7 @@ async function rig({ cardMs = 350 } = {}) {
   const q = new ApprovalQueue({ timeoutMs: cardMs });
   const rt = new A.AgentRuntime({
     // the machine's level lets a risky step run (放手, as on a machine given to the bots): what is left to ask is what always asks
-    config: { workspaceDir: ws, policy: { level: 'auto' } }, registry, model,
+    config: { workspaceDir: ws, policy: { level: 'auto', sendAsk: true } }, registry, model,
     bots: { getBot: async (id) => bots.get(id) || [...bots.values()].find((b) => b.name === id) || null, listBots: async () => [...bots.values()] },
     groups: groupsMod, memory: { renderMemoryDigest: async () => '' }, skills: { renderSkillsDigest: async () => '' },
     approvals: q, bus: { emit: (e) => r.ev.push(e) },

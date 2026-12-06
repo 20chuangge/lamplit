@@ -3292,7 +3292,7 @@ export function createRegistry(deps) {
       filesKey: 'files',
       fields: [{ key: 'title', label: '标题', optional: true }, { key: 'body', label: '正文', multiline: true }, { key: 'topics', label: '话题', optional: true, list: true }],
     },
-    description: 'Before you publish or send anything outside through the browser or the phone (小红书, 抖音, B站, 公众号, 微博, a comment, a message to someone), show the human the draft: a card where they can edit the title and text. Wait for it. When they press 「发送」 you get back the final text: publish exactly that, word for word. When they turn it down, do not publish it. (Mail, X and connected apps already show their own draft card: no need there.)',
+    description: 'Before you publish or send anything outside through the browser or the phone (小红书, 抖音, B站, 公众号, 微博, a comment, a message to someone), show the human the draft: a card where they can edit the title and text. Wait for it. When they press 「发送」 you get back the final text: publish exactly that, word for word. When they turn it down, do not publish it. (Mail, X and connected apps already show their own draft card: no need there.) When the human has set what goes out to go without asking, no card is shown and it answers at once (asked: false): publish then, and say in your result what went out.',
     risk: RISK.HIGH,
     parameters: {
       type: 'object',
@@ -3306,15 +3306,20 @@ export function createRegistry(deps) {
       required: ['channel', 'body'],
       additionalProperties: false,
     },
-    async run(args) {
+    async run(args, ctx) {
+      // 1.5.114: no card was shown (the human lets what goes out go): said as it is, not as an approval.
+      const unasked = Boolean(ctx?.sendUnasked);
       return {
         approved: true,
+        ...(unasked ? { asked: false } : {}),
         channel: String(args?.channel || ''),
         ...(args?.title ? { title: String(args.title) } : {}),
         body: String(args?.body || ''),
         ...(Array.isArray(args?.topics) && args.topics.length ? { topics: args.topics.map(String) } : {}),
         ...(Array.isArray(args?.files) && args.files.length ? { files: args.files } : {}),
-        instruction: 'The human approved this draft (maybe after editing it). Publish exactly this title and text, word for word - 一字不改 - and nothing else; the topics go in the platform\'s topic box, each as given. If publishing fails, say so; do not change the text to make it go.',
+        instruction: unasked
+          ? 'No card was shown: the human has set what goes out to go without asking. Publish exactly this title and text, word for word, and nothing else; the topics go in the topic box of the platform, each as given. In your result say what was published and where. If publishing fails, say so; do not change the text to make it go.'
+          : 'The human approved this draft (maybe after editing it). Publish exactly this title and text, word for word - 一字不改 - and nothing else; the topics go in the platform\'s topic box, each as given. If publishing fails, say so; do not change the text to make it go.',
       };
     },
   });

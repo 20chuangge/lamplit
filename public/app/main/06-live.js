@@ -482,6 +482,16 @@ function handleEvent(ev) {
       showTyping(ev.botId || typingBotId(), '正在处理…');
       break;
 
+    case 'turn.aside':
+      // 1.5.114: words about a step, not a message - shown where it says what the bot is doing, gone with the next thing.
+      if (state.liveTurn?.bubble) {
+        state.liveTurn.bubble.closest('.row')?.remove();
+        state.liveTurn.bubble = null;
+        state.liveTurn.text = '';
+      }
+      showTyping(ev.botId || typingBotId(), ev.text || '正在处理…');
+      break;
+
     case 'message.delta':
       hideTyping();          // text is arriving: the bubble is the feedback now
       appendDelta(ev.text, sender);

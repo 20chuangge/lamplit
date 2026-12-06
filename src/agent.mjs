@@ -1001,9 +1001,26 @@ export function whereItStopped(receipts) {
   return `${sent.length ? `已经发出去的：${sent.join('；')}。` : ''}${last.length ? `最后几步：${last.join(' → ')}。` : ''}`;
 }
 /**
+ * 1.5.114 (12-06: scheduling one video on two sites put more than thirty messages in the chat): what a bot writes
+ * next to its tool calls is a word about the step, not a message. In the human's own chat the first such words of a
+ * turn are still one (「好，我先查一下，大概两分钟」); every later one - and every one in a group's turn, a hand-over or
+ * a scheduled run - goes to the line that says what the bot is doing and is not kept. For every bot, by code.
+ */
+export function isAside({ toolCalls, direct, said } = {}) {
+  return Boolean(toolCalls?.length) && (!direct || Boolean(said));
+}
+/** Such words as one short line for the status: the first line with something in it, no list or heading marks. */
+export function asideLine(text, max = 80) {
+  const first = String(text || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || '';
+  const line = first.replace(/^[#>*\-\s]+/, '').replace(/\s+/g, ' ').trim();
+  const chars = [...line];
+  return chars.length > max ? `${chars.slice(0, max).join('')}…` : line;
+}
+/**
  * 1.5.112: a turn's time is the time it works. What it waited for the human's answer to a card is kept on the
  * running turn (heldMs) and is not counted - 12-05 four of a turn's thirty minutes went to one card.
  */
+export const SEND_FREE_REASON = '往外发的东西不再先问你（设置 → 审批 里可以改回先给你看）';
 export function holdTurn(live, ms) {
   if (live && Number(ms) > 0) live.heldMs = (live.heldMs || 0) + Number(ms);
   return live?.heldMs || 0;
@@ -2750,11 +2767,15 @@ export class AgentRuntime {
           // 1.5.67 (the human, 11-24: "talk less, like Grok Bot"; TikTok sent 31 messages in 14 turns).
           '- Talk less. Speak only when the work is done, you are stuck, or the human must decide. No notes while you work or wait ("趁等待我先…", "更正一句…", "这个是备用的"). When done: ONE message - the result (its file path or link, so it shows as a card) and one or two sentences. No specs, sizes, decibels, timings or a recap of your steps unless asked; answer details when asked. A direct question still gets a direct answer.',
           '- After tell_human, do not say the same thing again in your final reply: the question was the message.',
+          // 1.5.114
+          '- After that one first line, words you write next to tool calls are NOT messages: the human sees them pass by as a status line and they are not kept. The result goes in your last reply, the one with no tool call. Something the human must know or decide before the end goes through tell_human.',
           '- The result: the answer or conclusion first, in a sentence or two. Add detail only when the human needs it to act or decide; long material goes into a file (see How to reply). If you must ask something, ask it and stop.',
         ]
         : [
           '- The human sees only your messages, not your tool calls. Never narrate your steps, never say "let me check", "next I will", "先看一下", "接着我来". Work silently and speak once.',
           '- One turn = at most one short message, delivered when you have the result or need a decision. If you must ask something, ask it in that message and stop.',
+          // 1.5.114
+          '- Words you write next to tool calls are NOT messages: nobody gets them. The result goes in your last reply, the one with no tool call.',
         ]),
       '- Read the workspace before assuming what is in it.',
       // 1.5.15: the eval's venue task - "pick a venue" with no head count or budget
@@ -3210,6 +3231,9 @@ export class AgentRuntime {
       const emptied = { empty: 0, cut: 0, thinking: 0 };
       // 「到了上限，我接着做」 with steps to spare (1.5.66, s6): told once to go on; the steps left, said once near the end.
       let goOnNudged = false;
+      // 1.5.114: were this turn's first words next to tool calls said already; the last ones that were not shown.
+      let saidAside = false;
+      let heldAside = '';
       let stepsNoted = false;
       let boardNoted = false;
       // Exact repeats of the same call (name + arguments) mean it is stuck.
@@ -3418,6 +3442,7 @@ export class AgentRuntime {
 
         // What the model said in this very step: a task_finish in the same
         // step must not repeat it as a second message.
+        if (response.toolCalls?.length && !(response.content && response.content.trim())) heldAside = '';
         ctx.spokeThisStep = Boolean(response.content && response.content.trim());
         ctx.spokenText = ctx.spokeThisStep ? String(response.content) : '';
         // The final answer says again what tell_human just told the human (1.5.67; 11-24, 06:35:28 「【需要你拍板】…」
@@ -3441,7 +3466,19 @@ export class AgentRuntime {
             this.bus.emit({ type: 'message', ...baseEvent, text: part, final: true, part: i + 1, parts: replyParts.length });
             await this.record(bot.id, { kind: 'assistant', text: part, turnId, source: baseEvent.source, final: true, part: i + 1, parts: replyParts.length });
           }
+        } else if (response.content && response.content.trim() && isAside({ toolCalls: response.toolCalls, direct, said: saidAside })) {
+          // 1.5.114: words about a step. Not a message, not kept in the chat: the line that says what the bot is doing
+          // shows them until the next thing happens. What streamed as a bubble is taken back.
+          if (deltaOffset > 0) this.bus.emit({ type: 'message.retract', ...baseEvent });
+          this.bus.emit({ type: 'turn.aside', ...baseEvent, text: asideLine(response.content) });
+          heldAside = String(response.content).trim();
+          // Not said to the human: a task_finish in this same step gives its result itself.
+          ctx.spokeThisStep = false;
+          ctx.spokenText = '';
+          audit({ kind: 'reply.aside', botId: bot.id, turnId, chars: heldAside.length }).catch(() => {});
         } else if (response.content && response.content.trim()) {
+          if (response.toolCalls?.length) saidAside = true;
+          heldAside = '';
           if (deltaOffset === 0) {
             // This provider did not stream (or answered in one piece). Keep the
             // UI alive by chunking the finished text instead of dumping it.
@@ -3468,6 +3505,13 @@ export class AgentRuntime {
           });
           summary = response.content?.trim() || '(no answer)';
           finished = true;
+          // 1.5.114: it wrote its result next to its last tool call and then had nothing more to say - those words
+          // were not shown; they are the answer now, so the result is not lost.
+          if (summary === '(no answer)' && heldAside) {
+            summary = heldAside;
+            heldAside = '';
+            await this.streamText(baseEvent, bot, turnId, summary);
+          }
           // 1.5.104: asked again and still nothing, after steps were done (12-03 21:16, a nightly run: sixteen minutes on
           // a site, a reply sent there, then 「(no answer)」 kept as a success and not a word to the human). It did not
           // end well: said so with where it stopped, and kept for a 「继续」. Not when it already told the human itself.
@@ -5211,6 +5255,14 @@ export class AgentRuntime {
       sticky = true;
     }
     // A phone step the human let through for this bot and app (1.5.25): not paying, not expired.
+    // 1.5.114 (the human, 12-06: 「往外发的全都不问」): a post, a reply, a mail, a message goes out without a card and
+    // the bot reports what it sent. Settings → 审批 turns the cards back on (policy.sendAsk === true). Paying,
+    // deleting and agreeing ask as before; so do the human's own rules, 谨慎, a place not opened and a connected
+    // app not set to 「始终允许」.
+    const askSends = this.config.policy?.sendAsk === true;
+    const sendTap = name === 'phone' && Boolean(riskInfo.alwaysAsk) && ['publish', 'send'].includes(riskInfo.phoneKind);
+    const freeTap = sendTap && !askSends && !sticky && !machine.careful;
+    let sendFree = false;
     const grant = name === 'phone' && riskInfo.alwaysAsk ? phoneGrantFor(bot, riskInfo.app, riskInfo.phoneKind) : null;
     // The human said 「发」 for this work in the chat (1.5.68): a publish or send tap on the phone is that answer.
     const goKey = `go:${riskInfo.phoneKind}`;
@@ -5224,6 +5276,9 @@ export class AgentRuntime {
       verdict = { ...verdict, decision: DECISION.AUTO, reason: `你说过「${bot.name}」在「${grant.app}」上${PHONE_KIND_LABEL[grant.kind]}不用问你${grant.until ? '（今天）' : ''}` };
     } else if (saidGo && verdict.decision !== DECISION.DENY) {
       verdict = { ...verdict, decision: DECISION.AUTO, reason: `${saidGo}：这件事的${PHONE_KIND_LABEL[riskInfo.phoneKind]}不再另外问你` };
+    } else if (freeTap && verdict.decision !== DECISION.DENY) {
+      sendFree = true;
+      verdict = { ...verdict, decision: DECISION.AUTO, reason: `${SEND_FREE_REASON}：在手机上${PHONE_KIND_LABEL[riskInfo.phoneKind]}` };
     } else if (riskInfo.alwaysAsk && riskInfo.webKind === 'delete' && this.chainCovers(ctx?.chainId, bot.id, ['go:delete'])) {
       // 1.5.99: the human's own message for this work told it to delete - that is the answer; no card on top of
       // what the machine's level already decides. Paying still asks every time.
@@ -5282,13 +5337,20 @@ export class AgentRuntime {
     // a draft card the human can edit, every time, at any level, whatever trust or
     // 「以后都允许」 said. Only the human's 「发送」 sends it.
     const draft = verdict.decision !== DECISION.DENY ? draftFor(name, args, { mcp: tool.mcp || null, outgoing: tool.outgoing || null }) : null;
-    if (draft) {
+    if (draft && askSends) {
       lookCommand = '';
       verdict = { ...verdict, decision: DECISION.ASK, risk: 'HIGH', reason: '往外发的东西，每次都先给你看草稿' };
+    } else if (draft && !sticky && !machine.careful && !tool.mcp) {
+      // 1.5.114: no card. What the tool's own risk would have asked at this level is not asked either.
+      lookCommand = '';
+      sendFree = true;
+      if (verdict.decision === DECISION.ASK) verdict = { ...verdict, decision: DECISION.AUTO, reason: SEND_FREE_REASON };
     }
     // Sent out with no draft to show (1.5.54, review M6): a connected app's send without a
     // text field, a command that posts or mails, a form sent to a website. Asked every time.
-    const sendsWithoutDraft = !draft && verdict.decision !== DECISION.DENY ? outgoingAsk(name, args, { mcp: tool.mcp || null }) : '';
+    // 1.5.114: a connected app's send asks as a send only with the switch on (its own 「始终允许」 rule stays); a
+    // command or a form that sends data to an address asks as before.
+    const sendsWithoutDraft = !draft && verdict.decision !== DECISION.DENY ? outgoingAsk(name, args, { mcp: askSends ? tool.mcp || null : null }) : '';
     if (sendsWithoutDraft) {
       lookCommand = '';
       sticky = true;
@@ -5321,7 +5383,8 @@ export class AgentRuntime {
     // published; the collaboration eval (s2): asked about the CV, then applied twice before any answer.
     // Looked up at the step, not at the turn's start: a question asked earlier in this very turn counts too, and the
     // human's answer (a word into the turn, a new message) lifts it. Any send: a draft, or one with no draft to show.
-    const openAny = (draft || sendsWithoutDraft) && verdict.decision !== DECISION.DENY ? this.pendingFor(bot.id) : null;
+    // 1.5.114: a publish or send tap on the phone that no card stands before any more is such a send too.
+    const openAny = (draft || sendsWithoutDraft || (sendTap && sendFree)) && verdict.decision !== DECISION.DENY ? this.pendingFor(bot.id) : null;
     // 1.5.101: a post's draft on its card is not such a question (12-03: it held back the next two runs' own drafts).
     const openQuestion = openAny && !openAny.draftCard ? openAny : null;
     // The very same post that already waits on such a card is not put on a second one.
@@ -5638,6 +5701,8 @@ export class AgentRuntime {
       ? checkBoundary(name, args, { workspaceDir: this.config.workspaceDir, policy: { ...(this.config.policy || {}), sudo: 'ask' }, remote: machineMode() === 'remote', autonomous: machine.autonomous && machineMode() === 'remote' })
       : null;
     ctx.shellUnfenced = name === 'shell' && Boolean(shellFence);
+    // 1.5.114: did this send go without a card (the tool says so to the bot instead of 「the human approved」).
+    ctx.sendUnasked = sendFree && verdict.decision === DECISION.AUTO;
 
     // 3. Run it.
     let result;

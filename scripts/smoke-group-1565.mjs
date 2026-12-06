@@ -71,7 +71,7 @@ async function teamRig({ toolsMod, groupsMod, script, approve = () => 'approved'
   };
   let rtRef = null;
   const rt = new AgentRuntime({
-    config: { workspaceDir: ws, policy: {} }, registry: toolsMod.createRegistry({ workspaceDir: ws, config: {}, getRuntime: () => rtRef }), model,
+    config: { workspaceDir: ws, policy: { sendAsk: true } }, registry: toolsMod.createRegistry({ workspaceDir: ws, config: {}, getRuntime: () => rtRef }), model,
     bots: { getBot: async (id) => bots.get(id) || [...bots.values()].find((b) => b.name === id) || null, listBots: async () => [...bots.values()] },
     groups: groupsMod, memory: { renderMemoryDigest: async () => '' }, skills: { renderSkillsDigest: async () => '' },
     approvals, bus: { emit: (e) => ev.push({ ...e, at: Date.now() }) },

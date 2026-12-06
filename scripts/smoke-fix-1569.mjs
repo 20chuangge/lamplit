@@ -52,7 +52,7 @@ export async function fix1569Checks({ check, toolsMod, readText }) {
     const realGet = registry.get.bind(registry);
     registry.get = (name) => (name === 'phone' ? { ...(realGet(name) || {}), ...phoneStub } : realGet(name));
     const rt = new A.AgentRuntime({
-      config: { workspaceDir: ws, policy: {} }, registry, model,
+      config: { workspaceDir: ws, policy: { sendAsk: true } }, registry, model,
       bots: { getBot: async (id) => bots.get(id) || null, listBots: async () => [...bots.values()] },
       groups: { listGroups: async () => [{ id: 'g1', name: '内容组', coordinatorId: 'lead', members: ['lead', 'pub', 'far@cloud'] }] },
       memory: { renderMemoryDigest: async () => '' }, skills: { renderSkillsDigest: async () => '' },

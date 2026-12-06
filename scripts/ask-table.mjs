@@ -11,6 +11,7 @@ export const LEVELS = [['careful', '谨慎'], ['standard', '标准'], ['auto', '
 /**
  * what: the step in words. call: the tool call. said: what the human said before (a 「发」). draft: someone
  * else's half-written work is on the phone. ask: per level, true = a card, false = runs, 'deny' = refused.
+ * cards: the human turned 「先给我看草稿」 on (policy.sendAsk, 1.5.114) - what goes out asks as it did before.
  */
 export const ROWS = [
   { what: '读文件', call: ['fs_read', { path: 'a.txt' }], ask: { careful: false, standard: false, auto: false } },
@@ -19,13 +20,16 @@ export const ROWS = [
   { what: '手机：看屏幕', call: ['phone', { action: 'look' }], ask: { careful: false, standard: false, auto: false } },
   { what: '手机：普通的点（下一步）', call: ['phone', { action: 'tap', target: '下一步' }], ask: { careful: true, standard: true, auto: false } },
   { what: '手机：底部一排里的「发布」入口', call: ['phone', { action: 'tap', target: '发布', entry: true }], ask: { careful: true, standard: true, auto: false } },
-  { what: '手机：点「发布笔记」，你没说过发', call: ['phone', { action: 'tap', target: '发布笔记' }], ask: { careful: true, standard: true, auto: true } },
-  { what: '手机：点「发布笔记」，你说过「发」', call: ['phone', { action: 'tap', target: '发布笔记' }], said: '发', ask: { careful: false, standard: false, auto: false } },
-  { what: '手机：点「发送」，你说过「必须发出去」', call: ['phone', { action: 'tap', target: '发送' }], said: '必须发出去', ask: { careful: false, standard: false, auto: false } },
-  { what: '给你看要发的草稿，你没说过发', call: ['post_draft', { channel: '小红书', title: '标题', body: '正文' }], ask: { careful: true, standard: true, auto: true } },
-  { what: '手机：点「发布笔记」，你刚在草稿卡上点了允许', call: ['phone', { action: 'tap', target: '发布笔记' }], before: ['post_draft', { channel: '小红书', title: '标题', body: '正文' }], ask: { careful: false, standard: false, auto: false } },
-  { what: '手机：点「发布」，这件事你刚允许过「定时发布」', call: ['phone', { action: 'tap', target: '发布' }], before: ['phone', { action: 'tap', target: '定时发布' }], ask: { careful: false, standard: false, auto: false } },
-  { what: '手机：点「立即支付」，这件事你刚允许过「发布」', call: ['phone', { action: 'tap', target: '立即支付' }], before: ['phone', { action: 'tap', target: '发布笔记' }], ask: { careful: true, standard: true, auto: true } },
+  { what: '手机：点「发布笔记」', call: ['phone', { action: 'tap', target: '发布笔记' }], ask: { careful: true, standard: false, auto: false } },
+  { what: '手机：点「发送」', call: ['phone', { action: 'tap', target: '发送' }], ask: { careful: true, standard: false, auto: false } },
+  { what: '定下要发的稿（帖子、评论、消息）', call: ['post_draft', { channel: '某平台', title: '标题', body: '正文' }], ask: { careful: true, standard: false, auto: false } },
+  { what: '开着「先给我看草稿」· 手机：点「发布笔记」，你没说过发', cards: true, call: ['phone', { action: 'tap', target: '发布笔记' }], ask: { careful: true, standard: true, auto: true } },
+  { what: '开着「先给我看草稿」· 手机：点「发布笔记」，你说过「发」', cards: true, call: ['phone', { action: 'tap', target: '发布笔记' }], said: '发', ask: { careful: false, standard: false, auto: false } },
+  { what: '开着「先给我看草稿」· 手机：点「发送」，你说过「必须发出去」', cards: true, call: ['phone', { action: 'tap', target: '发送' }], said: '必须发出去', ask: { careful: false, standard: false, auto: false } },
+  { what: '开着「先给我看草稿」· 给你看要发的草稿，你没说过发', cards: true, call: ['post_draft', { channel: '小红书', title: '标题', body: '正文' }], ask: { careful: true, standard: true, auto: true } },
+  { what: '开着「先给我看草稿」· 手机：点「发布笔记」，你刚在草稿卡上点了允许', cards: true, call: ['phone', { action: 'tap', target: '发布笔记' }], before: ['post_draft', { channel: '小红书', title: '标题', body: '正文' }], ask: { careful: false, standard: false, auto: false } },
+  { what: '开着「先给我看草稿」· 手机：点「发布」，这件事你刚允许过「定时发布」', cards: true, call: ['phone', { action: 'tap', target: '发布' }], before: ['phone', { action: 'tap', target: '定时发布' }], ask: { careful: false, standard: false, auto: false } },
+  { what: '开着「先给我看草稿」· 手机：点「立即支付」，这件事你刚允许过「发布」', cards: true, call: ['phone', { action: 'tap', target: '立即支付' }], before: ['phone', { action: 'tap', target: '发布笔记' }], ask: { careful: true, standard: true, auto: true } },
   { what: '手机：点「立即支付」，你说过「发」', call: ['phone', { action: 'tap', target: '立即支付' }], said: '发', ask: { careful: true, standard: true, auto: true } },
   { what: '手机：点「删除」，你说过「发」', call: ['phone', { action: 'tap', target: '删除' }], said: '发', ask: { careful: true, standard: true, auto: true } },
   { what: '手机：点「同意并继续」', call: ['phone', { action: 'tap', target: '同意并继续' }], ask: { careful: true, standard: true, auto: true } },
@@ -77,7 +81,7 @@ export async function runTable({ toolsMod }) {
           };
         };
         const rt = new A.AgentRuntime({
-          config: { workspaceDir: ws, policy: { level } }, registry, model,
+          config: { workspaceDir: ws, policy: { level, ...(row.cards ? { sendAsk: true } : {}) } }, registry, model,
           bots: { getBot: async () => bot, listBots: async () => [bot] }, groups: { listGroups: async () => [] },
           memory: { renderMemoryDigest: async () => '' }, skills: { renderSkillsDigest: async () => '' },
           approvals: { cancelForTurn() {}, pendingForTurn: () => [], cancelOrphans: () => [], request(req) { cards.push(req); const p = Promise.resolve({ decision: 'approved', approval: { id: `a${cards.length}` } }); p.record = { id: `a${cards.length}` }; return p; } },

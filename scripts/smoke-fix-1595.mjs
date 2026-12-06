@@ -39,7 +39,7 @@ export async function fix1595Checks({ check, readText }) {
   let n = 0;
   const model = { provider: 'fake', model: 'fake', complete: async (msgs) => { asked.push(String(msgs.at(-1)?.content || '')); const s = script[Math.min(n, script.length - 1)]; n += 1; return s; } };
   const bot = { id: 'd95', name: '测', role: '', tools: ['x_post'], skills: [], policy: {} };
-  const rt = new A.AgentRuntime({ config: { workspaceDir: ws, policy: {} }, registry: reg, model,
+  const rt = new A.AgentRuntime({ config: { workspaceDir: ws, policy: { sendAsk: true } }, registry: reg, model,
     bots: { getBot: async () => bot, listBots: async () => [bot] }, memory: { renderMemoryDigest: async () => '' }, skills: { renderSkillsDigest: async () => '' },
     approvals: q, bus: { emit: (e) => { if (e.type === 'approval.request') { cards.push(e); if (cards.length > 1) setTimeout(() => q.decide(e.approvalId, 'deny'), 5); } } } });
   rt.record = async (_id, rec) => { if (rec.kind === 'assistant') said.push(rec.text); };

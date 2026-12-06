@@ -331,7 +331,7 @@ export async function m6Checks({ check, readText }) {
     && !D.rememberMayCover('shell', { command: `powershell -enc ${enc('Get-ChildItem')}` }) && D.rememberMayCover('shell', { command: 'ls -la' }) && D.rememberMayCover('shell', { command: 'python a.py' }));
   const ag = await readText('../src/agent.mjs');
   check('SEC-M6d the agent asks for those after the draft check, at any level and whatever 「以后都允许」 said, and offers no 「以后都允许」 on them',
-    ag.includes('const sendsWithoutDraft = !draft && verdict.decision !== DECISION.DENY ? outgoingAsk(name, args, { mcp: tool.mcp || null }) : \'\';')
+    ag.includes('const sendsWithoutDraft = !draft && verdict.decision !== DECISION.DENY ? outgoingAsk(name, args, { mcp: askSends ? tool.mcp || null : null }) : \'\';')
     && ag.includes('const offered = batch || draft || sendsWithoutDraft ? null : remember;') && ag.includes('&& rememberMayCover(name, args)) {'));
 }
 

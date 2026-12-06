@@ -254,6 +254,7 @@ function wireChrome() {
   $('folder-outside')?.addEventListener('change', (e) => savePolicy({ outside: e.target.value }, '已保存'));
   $('sudo-mode')?.addEventListener('change', (e) => savePolicy({ sudo: e.target.value }, '已保存'));
   $('read-guard')?.addEventListener('change', (e) => savePolicy({ readGuard: e.target.checked }, e.target.checked ? '已打开：读过网页、邮件后，发出去和改东西的操作先问你' : '已关闭：读过网页、邮件后不再额外先问'));
+  $('send-ask')?.addEventListener('change', (e) => savePolicy({ sendAsk: e.target.checked }, e.target.checked ? '已打开：往外发的东西先给你看草稿' : '已关闭：往外发的东西直接发，发完告诉你'));
   $('trust-primary')?.addEventListener('change', (e) => savePolicy({ trustPrimary: e.target.checked }, e.target.checked ? '已打开：主助理只有危险命令还会问你' : '已关闭：主助理的 sudo 和其他位置恢复先问'));
   $('feishu-save')?.addEventListener('click', saveFeishu);
   $('feishu-app-save')?.addEventListener('click', addFeishuApp);

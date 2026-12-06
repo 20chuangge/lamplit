@@ -1032,7 +1032,7 @@ function renderXDetail(app) {
   post.appendChild(el('div', 'x-part-title', '发帖和回复'));
   if (!v) post.appendChild(el('div', 'tiny muted', '这台机器的 Lamplit 还不支持。'));
   else {
-    post.appendChild(el('div', 'tiny muted', v.connected ? `已连接：@${v.username || '你的账号'}` : v.configured ? '应用已填好，还没登录授权' : '助手发的每一条都先给你看草稿，你点「发送」才发'));
+    post.appendChild(el('div', 'tiny muted', v.connected ? `已连接：@${v.username || '你的账号'}` : v.configured ? '应用已填好，还没登录授权' : '助手直接发，发完告诉你；想先看草稿，在 设置 → 审批 里打开'));
     renderXPost(post, v, xUi);
   }
   box.appendChild(post);
@@ -1164,7 +1164,7 @@ function renderXPost(box, v, card) {
   box.appendChild(row);
   box.appendChild(el('div', 'row-note', '要在电脑上的 Lamplit 里点登录：X 会把你送回你正在用的这台电脑，它再交给设置 X 的那台机器（在别的机器的页面里设置也行）。'));
   if (v.connected) {
-    box.appendChild(el('div', 'lbl', '哪些助手能在 X 上发帖（每一条都先给你看草稿）'));
+    box.appendChild(el('div', 'lbl', '哪些助手能在 X 上发帖'));
     const picks = el('div', 'x-bots');
     for (const bot of state.bots || []) {
       const lab = el('label', 'switch-row');
@@ -1174,7 +1174,7 @@ function renderXPost(box, v, card) {
       cb.addEventListener('change', async () => {
         const next = new Set(xUi.view.bots || []);
         if (cb.checked) next.add(bot.id); else next.delete(bot.id);
-        try { xUi.view = await api('/api/x/bots', { method: 'PUT', body: { bots: [...next] } }); toast(cb.checked ? `「${bot.name}」可以在 X 上发帖了（先给你看草稿）` : `「${bot.name}」不能再在 X 上发帖`); } catch (err) { cb.checked = !cb.checked; if (!err.quiet) toast(err.message, true); }
+        try { xUi.view = await api('/api/x/bots', { method: 'PUT', body: { bots: [...next] } }); toast(cb.checked ? `「${bot.name}」可以在 X 上发帖了` : `「${bot.name}」不能再在 X 上发帖`); } catch (err) { cb.checked = !cb.checked; if (!err.quiet) toast(err.message, true); }
       });
       lab.appendChild(cb);
       lab.appendChild(document.createTextNode(` ${bot.name}`));

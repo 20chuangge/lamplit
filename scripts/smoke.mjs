@@ -369,6 +369,8 @@ async function main() {
     await stage('1.5.112: a look at the phone names the wheels of a picker and the row each stands on, a swipe turns one by rows and counts how far it went; a look cut before a word gets far more room; the minutes a card waits are not the turn\'s', async () => (await import('./smoke-fix-15112.mjs')).fix15112Checks({ check }));
     // 1.5.113: from the records of 12-05 - ticking nine pictures on a phone took twenty-one minutes of a turn.
     await stage('1.5.113: phone steps written by the numbers of one screen are tied to their places before the first tap; a tap that changes nothing after one that did stops the call; the list of a look says what is ticked and chosen', async () => (await import('./smoke-fix-15113.mjs')).fix15113Checks({ check }));
+    // 1.5.114: from the records of 12-06 - thirty messages for one scheduling; and what goes out is no longer asked about.
+    await stage('1.5.114: words a bot writes next to its tool calls are a status line and not messages (the first of a chat turn still is one), a result written there is not lost; a post, a reply, a message and a publish tap go out with no card unless the human turned the cards on - paying, a command that sends data and an open question are as before', async () => (await import('./smoke-fix-15114.mjs')).fix15114Checks({ check }));
     await stage('1.5.95: a scheduled draft is sent with one click, a hand-off always says how it stands, the board says what is at work', async () => (await import('./smoke-fix-1595.mjs')).fix1595Checks({ check, readText }));
     await stage('1.5.93: the step at hand can be stopped in words, the short line is not repeated', async () => (await import('./smoke-fix-1593.mjs')).fix1593Checks({ check, readText }));
     await stage('1.5.92: the bot offers the form itself, a service key goes where it is used, the reply is followed down', async () => (await import('./smoke-fix-1592.mjs')).fix1592Checks({ check, readText }));
@@ -12062,7 +12064,8 @@ async function scenarioThink1545() {
     let n = 0;
     const model = { provider: 'fake', model: 'fake', complete: async (msgs) => { seen.push(msgs.map((m) => ({ role: m.role, content: String(m.content || '') }))); const step = script[Math.min(n, script.length - 1)]; n += 1; return step; } };
     const bot = { id, name: '测', role: '', tools, skills: [], policy: botPolicy, primary };
-    const rt = new AgentRuntime({ config: { workspaceDir: ws, policy, primaryBotId: primary ? id : 'chief' }, registry: reg, model,
+    // 1.5.114: the draft cards these checks are about are behind a switch now - on here, as it was then.
+    const rt = new AgentRuntime({ config: { workspaceDir: ws, policy: { sendAsk: true, ...policy }, primaryBotId: primary ? id : 'chief' }, registry: reg, model,
       bots: { getBot: async (bid) => (bid === id ? bot : null), listBots: async () => [bot], updateBot: async (bid, patch) => Object.assign(bot, patch) }, memory: { renderMemoryDigest: async () => '' }, skills: { renderSkillsDigest: async () => '' },
       approvals: q, bus: { emit: (e) => { ev.push(e); if (e.type === 'approval.request') { cards.push(e); setTimeout(() => onCard(e, { q, rt, cards }), 5); } } } });
     rt.record = async () => {};

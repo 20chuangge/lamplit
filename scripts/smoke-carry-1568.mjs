@@ -114,7 +114,7 @@ export async function carryChecks({ check, toolsMod, readText }) {
     const ev = [];
     const records = [];
     const rt = new AgentRuntime({
-      config: { workspaceDir: ws, policy: {} }, registry, model,
+      config: { workspaceDir: ws, policy: { sendAsk: true } }, registry, model,
       bots: { getBot: async (id) => (id === bot.id ? bot : null), listBots: async () => [bot] },
       memory: { renderMemoryDigest: async () => '' }, skills: { renderSkillsDigest: async () => '' },
       approvals: { cancelForTurn() {}, pendingForTurn: () => [], cancelOrphans: () => [], request() { const p = Promise.resolve({ decision: 'approved', approval: { id: 'ap' } }); p.record = { id: 'ap' }; return p; } },
@@ -177,7 +177,7 @@ export async function goChecks({ check, toolsMod }) {
     const realGet = registry.get.bind(registry);
     registry.get = (name) => (name === 'phone' ? { ...(realGet(name) || {}), ...phoneStub } : realGet(name));
     const rt = new A.AgentRuntime({
-      config: { workspaceDir: ws, policy: {} }, registry, model,
+      config: { workspaceDir: ws, policy: { sendAsk: true } }, registry, model,
       bots: { getBot: async (id) => (id === bot.id ? bot : null), listBots: async () => [bot] },
       memory: { renderMemoryDigest: async () => '' }, skills: { renderSkillsDigest: async () => '' },
       approvals: { cancelForTurn() {}, pendingForTurn: () => [], cancelOrphans: () => [], request(req) { cards.push(req); const p = Promise.resolve({ decision: 'approved', approval: { id: `ap${cards.length}` } }); p.record = { id: `ap${cards.length}` }; return p; } },

@@ -58,7 +58,7 @@ async function teamRig({ toolsMod, groupsMod, script }) {
   let rtRef = null;
   const registry = toolsMod.createRegistry({ workspaceDir: ws, config: {}, getRuntime: () => rtRef });
   const rt = new AgentRuntime({
-    config: { workspaceDir: ws, policy: {} }, registry, model,
+    config: { workspaceDir: ws, policy: { sendAsk: true } }, registry, model,
     bots: { getBot: async (id) => bots.get(id) || [...bots.values()].find((b) => b.name === id) || null, listBots: async () => [...bots.values()] },
     groups: groupsMod, memory: { renderMemoryDigest: async () => '' }, skills: { renderSkillsDigest: async () => '' },
     approvals, bus: { emit: (e) => ev.push({ ...e, at: Date.now() }) },

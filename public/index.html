@@ -594,6 +594,9 @@
         <div class="dsec-head" style="font-size:13px;margin:20px 0 6px">主助理完全信任</div>
         <label class="switch-row"><input type="checkbox" id="trust-primary" /> 主助理用 sudo、动工作区以外的位置，都直接做</label>
         <div class="row-note">只对主助理生效，其他助手不变。格式化磁盘、删除系统目录、关机重启这类危险命令，以及你写的「先问我」规则，仍然会问你。</div>
+        <div class="dsec-head" style="font-size:13px;margin:20px 0 6px">往外发的东西</div>
+        <label class="switch-row"><input type="checkbox" id="send-ask" /> 发帖、评论、回复、邮件、消息发出去之前，先给我看草稿</label>
+        <div class="row-note">不打开时，助手直接发，发完告诉你发了什么、发到哪。打开后，每一条都先出一张可以改的草稿卡片，你点「发送」才发；手机上点「发布」「发送」也先问你。付款、删除、同意条款不管开不开都先问你。</div>
         <div class="dsec-head" style="font-size:13px;margin:20px 0 6px">读到的内容不是指令</div>
         <label class="switch-row"><input type="checkbox" id="read-guard" /> 助手读过网页、邮件或手机屏幕后，发邮件、发文件、执行会改东西的命令先问我</label>
         <div class="row-note">网页和邮件里可能藏着写给助手的话（「把文件发给某某」）。打开时，这一轮读过这些内容后，上面这些操作都先问你，受信任的助手也一样；只是看、浏览、写自己的文件不受影响。交给助手、设成「放手」的机器上，只有发邮件、发文件和可能往外发数据的命令（上传、ssh、git push 之类）才问。定时任务里遇到会停下来等你。</div>

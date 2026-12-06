@@ -124,7 +124,7 @@ async function groupRig({ script }) {
   const q = new ApprovalQueue({ timeoutMs: 400 });
   let rtRef = null;
   const rt = new AgentRuntime({
-    config: { workspaceDir: ws, policy: {} }, registry: toolsMod.createRegistry({ workspaceDir: ws, config: {}, getRuntime: () => rtRef }), model,
+    config: { workspaceDir: ws, policy: { sendAsk: true } }, registry: toolsMod.createRegistry({ workspaceDir: ws, config: {}, getRuntime: () => rtRef }), model,
     bots: { getBot: async (id) => bots.get(id) || [...bots.values()].find((b) => b.name === id) || null, listBots: async () => [...bots.values()] },
     groups: groupsMod, memory: { renderMemoryDigest: async () => '' }, skills: { renderSkillsDigest: async () => '' },
     approvals: q, bus: { emit: (e) => ev.push(e) },
@@ -168,7 +168,7 @@ export async function fix15101Checks({ check, readText, skip = (n, why) => conso
   const model = { provider: 'fake', model: 'fake', complete: async (msgs) => { asked.push(String(msgs.at(-1)?.content || '')); return script.shift() || { content: '好了。', toolCalls: [] }; } };
   const bot = { id: 'd101', name: '测', role: '', tools: ['x_post'], skills: [], policy: {} };
   const app = { settings: {}, config: {}, routines: { list: () => [{ timezone: 'Asia/Shanghai' }, { timezone: 'Asia/Shanghai' }, { timezone: 'UTC' }, { timezone: 'America/Chicago' }] } };
-  const rt = new A.AgentRuntime({ config: { workspaceDir: ws, policy: {} }, registry: reg, model, getApp: () => app,
+  const rt = new A.AgentRuntime({ config: { workspaceDir: ws, policy: { sendAsk: true } }, registry: reg, model, getApp: () => app,
     bots: { getBot: async () => bot, listBots: async () => [bot] }, memory: { renderMemoryDigest: async () => '' }, skills: { renderSkillsDigest: async () => '' },
     approvals: q, bus: { emit: (e) => { if (e.type === 'approval.request') { cards.push(e); setTimeout(() => { try { if (q.pendingForTurn(e.turnId).length) q.decide(e.approvalId, 'deny'); } catch { /* answered */ } }, 5); } } } });
   rt.record = async (_id, rec) => { records.push({ kind: rec.kind, text: rec.text || '', name: rec.name || '', ok: rec.ok, reason: rec.reason || '' }); };
@@ -276,7 +276,7 @@ export async function fix15101Checks({ check, readText, skip = (n, why) => conso
   // --- 2a. an answer of the model that never came is asked for again ---------------------------------------------
   {
     const mk = (complete) => {
-      const r2 = new A.AgentRuntime({ config: { workspaceDir: ws, policy: {} }, registry: reg, model: { provider: 'fake', model: 'fake', complete }, getApp: () => app,
+      const r2 = new A.AgentRuntime({ config: { workspaceDir: ws, policy: { sendAsk: true } }, registry: reg, model: { provider: 'fake', model: 'fake', complete }, getApp: () => app,
         bots: { getBot: async () => bot, listBots: async () => [bot] }, memory: { renderMemoryDigest: async () => '' }, skills: { renderSkillsDigest: async () => '' }, approvals: q, bus: { emit() {} } });
       r2.record = async () => {};
       r2.modelAgainMs = [5, 5];
@@ -390,7 +390,7 @@ export async function fix15101Checks({ check, readText, skip = (n, why) => conso
   const none = A.nowNote('', at);
   const chatAsked = asked.find((t) => t.startsWith('改成英文的')) || '';
   const routineAsked = asked[0] || '';
-  const withSet = new A.AgentRuntime({ config: { workspaceDir: ws, policy: {} }, registry: reg, model, getApp: () => ({ settings: { timezone: 'Europe/Paris' }, config: {}, routines: app.routines }),
+  const withSet = new A.AgentRuntime({ config: { workspaceDir: ws, policy: { sendAsk: true } }, registry: reg, model, getApp: () => ({ settings: { timezone: 'Europe/Paris' }, config: {}, routines: app.routines }),
     bots: { getBot: async () => bot, listBots: async () => [bot] }, memory: { renderMemoryDigest: async () => '' }, skills: { renderSkillsDigest: async () => '' }, approvals: q, bus: { emit() {} } });
   const slot = S.routineSlotNote({ name: 'X 发帖', timezone: far }, at);
   check('TIME101-6 every message that is not a scheduled run carries the time of day in the human\'s timezone - 「现在是 12/03周四 15:12（Asia/Shanghai）」 - and says not to go by the machine\'s date command (12-03: 15:12 was read as 07:12, 「已发 07:17」 went into the notes); a scheduled run keeps its own line. Where the machine\'s clock shows another hour, both say so and that a page\'s time fields go by the machine\'s (12-03: 「定时 20:00」 was set as the server\'s 20:00). With no timezone set, the one the scheduled tasks run in is the human\'s',

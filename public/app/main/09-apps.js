@@ -1038,6 +1038,7 @@ function renderFolders(policy) {
   if ($('sudo-note')) $('sudo-note').textContent = win ? '以管理员身份运行之类的命令，默认每次都先问你。' : '用 sudo、以管理员身份运行之类的命令，默认每次都先问你。';
   if ($('trust-primary')) $('trust-primary').checked = Boolean(policy?.trustPrimary);
   if ($('read-guard')) $('read-guard').checked = policy?.readGuard === true; // off unless turned on (1.5.67)
+  if ($('send-ask')) $('send-ask').checked = policy?.sendAsk === true; // off unless turned on (1.5.114)
   renderSandboxState(policy?.sandbox);
 }
 
@@ -1105,6 +1106,7 @@ function renderPermOverview() {
     // 其他位置 and sudo are set in 边界, said there (1.5.54, walkthrough 6.4).
     ...(policy.trustPrimary ? [['主助理', '完全信任', true]] : []),
     ...(policy.readGuard === false ? [['读过网页后', '不再先问', true]] : []),
+    ['往外发的东西', policy.sendAsk === true ? '先给你看草稿' : '直接发', policy.sendAsk !== true],
     ['我的规则', `${(policy.rules || []).length} 条`, false],
     ['每次都要先问的命令', `${(policy.extraDeny || []).length} 条自定义`, false],
   ];

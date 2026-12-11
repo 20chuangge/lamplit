@@ -1389,7 +1389,7 @@ async function loadActivity() {
 
 const RUN_STATUS_LABELS = {
   success: '完成', failed: '失败', needs_approval: '待批准',
-  timeout: '超时', cancelled: '已取消', max_steps: '到达步数上限',
+  timeout: '超时', cancelled: '已取消', max_steps: '到达步数上限', missed: '错过了，没补跑',
 };
 function runStatusLabel(status) {
   if (!status) return '—';

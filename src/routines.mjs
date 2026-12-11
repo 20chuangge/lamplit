@@ -376,7 +376,11 @@ export class RoutineStore {
    * @param {object} opts.config        assistant config (timezone default, policy)
    * @param {Function} opts.runner      async (routine) => {status, summary, turnId}
    */
-  constructor({ config, runner, tickMs = 20000 } = {}) {
+  constructor({ config, runner, tickMs = 20000, lateSkipMs = LATE_SKIP_MS } = {}) {
+    // 1.5.115: since when the scheduler has been ticking without a gap (a start, a wake from sleep).
+    this.lateSkipMs = lateSkipMs;
+    this.aliveSince = 0;
+    this.lastTick = 0;
     this.config = config || {};
     this.runner = runner || (async () => ({ status: 'failed', summary: 'no runner configured' }));
     this.tickMs = tickMs;
@@ -581,6 +585,25 @@ export class RoutineStore {
     return { routine, run };
   }
 
+  /**
+   * 1.5.115: a run whose time passed while this machine was off is not made up hours later - kept as 'missed' in
+   * the routine's runs (the daily note names it), the routine waits for its next time. Its last real run stays its last.
+   */
+  async skip(routine, due, now = Date.now()) {
+    const parsed = parseSchedule(routine.schedule);
+    routine.nextRun = isoOrNull(nextRunAt({ ...parsed, offPeak: routine.offPeak }, now, routine.timezone));
+    const hours = Math.max(1, Math.round((now - due) / 3600000));
+    const run = {
+      id: uid('run'), trigger: 'schedule', startedAt: new Date(due).toISOString(), endedAt: new Date(now).toISOString(), status: 'missed',
+      summary: `到点时这台机器没开着，晚了约 ${hours} 小时，没有补跑；等下一次到点。`, turnId: null,
+    };
+    routine.runs.push(run);
+    if (routine.runs.length > 20) routine.runs = routine.runs.slice(-20);
+    routine.updatedAt = nowIso();
+    await this.persist().catch(() => {});
+    return { routine, run, missed: true };
+  }
+
   /** Start the 20s tick loop. Unref'd so it never keeps a headless process alive. */
   start() {
     if (this.timer) return;
@@ -599,6 +622,8 @@ export class RoutineStore {
 
   /** Fire everything that is due. Re-entrancy guarded: one tick at a time. */
   async tick(now = Date.now()) {
+    if (!this.lastTick || now - this.lastTick > ALIVE_GAP_MS) this.aliveSince = now;
+    this.lastTick = now;
     if (this.busy) return [];
     this.busy = true;
     const fired = [];
@@ -614,7 +639,7 @@ export class RoutineStore {
           continue;
         }
         if (due <= now) {
-          fired.push(await this.fire(routine, 'schedule'));
+          fired.push(missedRun(routine, { due, now, aliveSince: this.aliveSince, lateSkipMs: this.lateSkipMs }) ? await this.skip(routine, due, now) : await this.fire(routine, 'schedule'));
         }
       }
       if (fired.length === 0) {
@@ -627,6 +652,23 @@ export class RoutineStore {
     }
     return fired;
   }
+}
+
+/**
+ * 1.5.115 (12-08: a PC off for two days was started at 18:36 - the morning note, the morning list and the evening
+ * review of the day before all ran within two minutes, and the evening review ran again that night): a run at a
+ * time of day whose time passed more than three hours ago while the scheduler was not running is not made up.
+ * A single run (a reminder) is still made: it has no next time. An interval's next time is now anyway. A run that
+ * is late because other runs were ahead of it (the scheduler was up when its time came) is made.
+ */
+export const LATE_SKIP_MS = 3 * 60 * 60 * 1000;
+const ALIVE_GAP_MS = 5 * 60 * 1000;
+export function missedRun(routine, { due, now, aliveSince, lateSkipMs = LATE_SKIP_MS } = {}) {
+  if (!routine || routine.kind === 'once') return false;
+  let kind = '';
+  try { kind = parseSchedule(routine.schedule).kind; } catch { return false; }
+  if (kind !== 'cron') return false;
+  return Number.isFinite(due) && due < aliveSince && now - due > lateSkipMs;
 }
 
 /** Options a routine may carry: notify only on change, also send to Feishu, a built-in preset. */

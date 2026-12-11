@@ -3659,4 +3659,6 @@ window.DESK_I18N_EN = {
   "已打开：往外发的东西先给你看草稿": "On: what goes out is shown to you as a draft first",
   "已关闭：往外发的东西直接发，发完告诉你": "Off: what goes out is sent directly; you are told after",
   "往外发的东西不再先问你（设置 → 审批 里可以改回先给你看）": "What goes out is no longer asked about (Settings → Approvals can bring the draft back)",
+  // 1.5.115
+  "错过了，没补跑": "missed, not made up",
 };

@@ -31,6 +31,17 @@ export const MCP_PROTOCOL = '2025-06-18';
 export const MCP_CALL_TIMEOUT_MS = 120000;
 const INIT_TIMEOUT_MS = 60000; // npx may download the package the first time
 const MAX_RETRIES = 5;
+/** 1.5.115: the network failed before an answer came (no status from the app). */
+export function netDown(err) {
+  return !err?.status && /fetch failed|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up|network/i.test(`${err?.message || ''} ${err?.cause?.code || ''} ${err?.code || ''}`);
+}
+/** 1.5.115: what a call hears while its app is not connected - why, and what that means for the bot. */
+export function notConnectedWords(name, l) {
+  const why = l?.error ? `（${l.error}）` : '';
+  if (l?.state === 'connecting') return `「${name}」现在没连上${why}：正在重新连接，工具还在、名字没变，过一会儿再试一次。`;
+  if (l?.state === 'needs_auth') return `「${name}」现在没连上${why}：要用户到 设置 → 连接应用 里重新授权，现在做不了，不要反复重试。`;
+  return `「${name}」现在没连上${why}`;
+}
 const FILE = () => path.join(P.dataDir, 'mcp.json');
 const SECRET_RE = /\$\{([^}]{1,40})\}/g;
 
@@ -638,6 +649,8 @@ export function createMcpManager({
   fetchImpl = fetch,
   publicUrl = () => null, // this hub's https address on the internet (Funnel), if on
   checkMailbox = null, // tests pass their own sign-in check for 邮箱
+  renewWaitMs = 20000, // 1.5.115: how long one call waits for a sign-in being renewed
+  netRetryMs = 2000, // 1.5.115: the pause before a read is tried once more after the network failed
 } = {}) {
   /** A config as update() input (what it is now, so only the secrets change). */
   const publicInput = (cfg) => ({ name: cfg.name, transport: cfg.transport, command: cfg.command, args: cfg.args, env: cfg.env, url: cfg.url, headers: cfg.headers, module: cfg.module });
@@ -708,6 +721,21 @@ export function createMcpManager({
     }
   }
 
+  /**
+   * 1.5.115 (12-07: a bot was told 「正在续期，等几秒再试一次」, tried again and got 「there is no tool named …」 - the
+   * reconnect had taken the app's tools away first): a reconnect keeps the tools where they are; a call while the
+   * app is not connected says so, with why. One renewal per app at a time, shared by the calls that wait for it.
+   */
+  const renewing = new Map();
+  function renew(cfg) {
+    if (!renewing.has(cfg.id)) {
+      const p = start(cfg, { keep: true }).catch(() => {}).finally(() => { if (renewing.get(cfg.id) === p) renewing.delete(cfg.id); });
+      renewing.set(cfg.id, p);
+    }
+    return renewing.get(cfg.id);
+  }
+  const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
+
   function unregister(id) {
     const prefix = mcpToolName(id, '');
     for (const name of [...registry.tools.keys()]) if (name.startsWith(prefix)) registry.tools.delete(name);
@@ -728,20 +756,36 @@ export function createMcpManager({
         parameters: cleanSchema(t.inputSchema),
         mcp: { serverId: cfg.id, server: cfg.name, tool: t.name, ...(mcpToolTitle(t) ? { title: mcpToolTitle(t) } : {}), readOnly, ...(t.annotations?.lamplitOutgoing && Array.isArray(t.annotations.lamplitOutgoing.fields) ? { outgoing: t.annotations.lamplitOutgoing } : {}) },
         async run(args, ctx) {
-          const l = live.get(cfg.id);
-          if (!l || l.state !== 'ready') {
-            throw Object.assign(new Error(`「${cfg.name}」现在没连上${l?.error ? `（${l.error}）` : ''}`), { code: 'MCP_NOT_CONNECTED' });
-          }
+          const call = async () => {
+            const l = live.get(cfg.id);
+            if (!l || l.state !== 'ready') {
+              throw Object.assign(new Error(notConnectedWords(cfg.name, l)), { code: 'MCP_NOT_CONNECTED' });
+            }
+            return l.client.callTool(t.name, args);
+          };
           let res;
           try {
-            res = await l.client.callTool(t.name, args);
+            res = await call();
           } catch (err) {
-            // The sign-in ran out mid-session: renew it in the background.
-            if (l.cfg.oauth && (err.status === 401 || err.status === 403)) {
-              start(l.cfg).catch(() => {});
-              throw Object.assign(new Error(`「${cfg.name}」的登录刚过期，正在续期，等几秒再试一次`), { code: 'MCP_REAUTH' });
+            const l = live.get(cfg.id);
+            if (err.code === 'MCP_NOT_CONNECTED') throw err;
+            if (l?.cfg.oauth && (err.status === 401 || err.status === 403)) {
+              // The sign-in ran out mid-session (1.5.115): renewed within this call, and the call made once more.
+              await Promise.race([renew(l.cfg), pause(renewWaitMs)]);
+              const now = live.get(cfg.id);
+              if (now?.state !== 'ready') {
+                throw Object.assign(new Error(now?.state === 'needs_auth'
+                  ? `「${cfg.name}」的登录过期了，续不上：要用户到 设置 → 连接应用 里点「重新授权」。这一步现在做不了，不要反复重试，告诉用户。`
+                  : `「${cfg.name}」的登录刚过期，还没续上${now?.error ? `（${now.error}）` : ''}。工具还在、名字没变，过一会儿再试一次。`), { code: 'MCP_REAUTH' });
+              }
+              res = await call();
+            } else if (readOnly && netDown(err)) {
+              // The network failed under a read (1.5.115; 12-08: five in a row): once more after a pause. Not a step that changes something - it may have arrived.
+              await pause(netRetryMs);
+              res = await call();
+            } else {
+              throw err;
             }
-            throw err;
           }
           const out = await toolResultForBot(res, { workspaceDir: ctx?.workspaceDir || workspaceDir, serverId: cfg.id });
           if (res?.isError) throw Object.assign(new Error(out.text || `${t.name} failed`), { code: 'MCP_TOOL_ERROR' });
@@ -751,8 +795,8 @@ export function createMcpManager({
     }
   }
 
-  async function start(cfg) {
-    stop(cfg.id);
+  async function start(cfg, { keep = false } = {}) {
+    stop(cfg.id, { keep });
     if (cfg.enabled === false) return;
     const l = { cfg, state: 'connecting', error: '', tools: [], retries: live.get(cfg.id)?.retries || 0, client: null, timer: null };
     live.set(cfg.id, l);
@@ -794,7 +838,7 @@ export function createMcpManager({
         secrets: await secretsFor(cfg), workspaceDir, clientVersion: version,
         onNotify: (ev) => {
           if (ev.type === 'notification' && ev.method === 'notifications/tools/list_changed') refreshTools(cfg.id).catch(() => {});
-          if (ev.type === 'closed' && live.get(cfg.id) === l && l.state !== 'stopped') { l.state = 'failed'; l.error = ev.error; unregister(cfg.id); emit({ type: 'mcp.changed', id: cfg.id }); retry(cfg.id); }
+          if (ev.type === 'closed' && live.get(cfg.id) === l && l.state !== 'stopped') { l.state = 'failed'; l.error = ev.error; emit({ type: 'mcp.changed', id: cfg.id }); retry(cfg.id); }
         },
       });
       await l.client.connect();
@@ -812,7 +856,7 @@ export function createMcpManager({
     if (!l || l.timer || l.retries >= MAX_RETRIES) return;
     const delay = Math.min(60000, 2000 * 2 ** l.retries);
     l.retries += 1;
-    l.timer = setTimeout(() => { l.timer = null; if (live.get(id) === l) start(l.cfg).catch(() => {}); }, delay);
+    l.timer = setTimeout(() => { l.timer = null; if (live.get(id) === l) start(l.cfg, { keep: true }).catch(() => {}); }, delay);
     l.timer.unref?.();
   }
 
@@ -824,13 +868,14 @@ export function createMcpManager({
     emit({ type: 'mcp.changed', id });
   }
 
-  function stop(id) {
+  /** keep (1.5.115): a reconnect - the app's tools stay registered; a call meanwhile says the app is not connected. */
+  function stop(id, { keep = false } = {}) {
     const l = live.get(id);
     if (!l) return;
     l.state = 'stopped';
     if (l.timer) clearTimeout(l.timer);
     try { l.client?.close(); } catch { /* fine */ }
-    unregister(id);
+    if (!keep) unregister(id);
     live.delete(id);
   }
 
